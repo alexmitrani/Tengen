@@ -82,7 +82,7 @@ Se muestran los datos detallados de todas las partidas, en orden descendiente de
 
 ## Importar resultados de torneos
 
-Versión actual: 0.1.0 (`app_version` en `app.R`).
+Versión actual: 0.2.0 (`app_version` en `app.R`).
 
 Los resultados de torneos (archivos de [OpenGotha](http://opengotha.info/) exportados a Excel) se agregan a los datos de partidas con scripts en R, que se ejecutan desde la carpeta del proyecto. Los scripts están en `scripts/` (no en `R/`, porque Shiny carga automáticamente todo lo que hay en `R/`) y las pruebas en `tests/testthat/`.
 
@@ -96,11 +96,12 @@ Un libro de Excel con **una hoja por torneo**. En cada hoja: celda A1 = título 
 
 1. Dejar los archivos en `data/`: `Club Tengen de Go - Registro de Partidas (Responses).xlsx` (copia de la Google Sheet) y el libro de torneos (nombre en las variables `tournaments_file` de ambos scripts).
 2. **Construir el índice de jugadores:** `Rscript scripts/build_player_index.R`. Crea/actualiza `outputs/player_index.xlsx` con las hojas:
-   - `index`: un jugador por fila, con `player_id` estable (P001...), los nombres usados en las partidas (`ratings_names`), los nombres en los torneos (`tournament_names`), el `recommended_name` (formato NOMBRE APELLIDO), el estado (`ratings_only`, `tournament_only`, `linked`) y `needs_review`.
+   - `index`: un jugador por fila (solo jugadores incluidos, ver la regla de los dos nombres), con `player_id` estable (P001...), los nombres usados en las partidas (`ratings_names`), los nombres en los torneos (`tournament_names`), el `recommended_name` (formato NOMBRE APELLIDO), el estado (`ratings_only`, `tournament_only`, `linked`) `needs_review`, `needs_surname` y las cantidades de partidas (`n_games_ratings`, `n_games_tournament` = partidas de torneo que todavía no están en las partidas, `n_games_total`).
+   - `excluded`: jugadores excluidos por la regla de los dos nombres (ver abajo), con su `player_id` y cantidad de partidas.
    - `decisions`: jugadores de torneos que podrían ser alguien ya existente, con `suggested_matches` y `suggested_match_player_id` (los `player_id` de los jugadores sugeridos, separados por `;`). **Si son la misma persona, copiar ese `player_id` (o escribir el nombre) del otro jugador en `merge_into`** y volver a ejecutar el script. Si no se escribe nada, se mantienen como personas distintas.
-   - `renames`: para cambiar el nombre recomendado de un jugador (por ejemplo, agregar el apellido o las tildes), escribir `new_name` en formato NOMBRE APELLIDO en la fila del jugador y volver a ejecutar el script. El script agrega automáticamente una fila vacía para cada jugador cuyo nombre recomendado tiene una sola palabra (columna `needs_surname` de `index`), ordenados por cantidad de partidas; las filas se conservan al volver a ejecutar. Un cambio de nombre **no une** jugadores.
+   - `renames`: para cambiar el nombre recomendado de un jugador (por ejemplo, agregar el apellido o las tildes), escribir `new_name` en formato NOMBRE APELLIDO en la fila del jugador y volver a ejecutar el script. El script agrega automáticamente una fila vacía para cada jugador cuyo nombre recomendado tiene una sola palabra (columna `needs_surname` de `index`), ordenados por cantidad de partidas (`n_games_total`); las filas se conservan al volver a ejecutar. Un cambio de nombre **no une** jugadores.
    - **Dos filas para la misma persona:** si el mismo jugador aparece con dos `player_id`, agregar una fila en `decisions` con `source` (`ratings` o `tournament`, según dónde aparece el nombre), `name_variant` (uno de sus nombres) y en `merge_into` el `player_id` del otro. Se conserva el `player_id` menor. Orden recomendado: primero unir duplicados (`decisions`), después poner apellidos (`renames`), después ejecutar `merge_ratings.R`. `merge_ratings.R` advierte si hay nombres recomendados sin apellido o dos `player_id` con el mismo nombre.
-   - `lookup`: tabla nombre → `player_id` que usa el segundo script (no editar).
+   - `lookup`: tabla nombre → `player_id` (con la columna `excluded`) que usa el segundo script (no editar).
 3. **Regla de fusión:** solo se unen automáticamente nombres idénticos salvo tildes/mayúsculas/espacios (Alvaro = Álvaro) y las correcciones codificadas (Anibal/Aníbal, Nicolás/Nico, Panchito/Francisco). Nombres parecidos (p. ej. Cris y Cristian Villacura) **no** se unen sin una decisión explícita. Los nombres de los torneos se convierten a NOMBRE APELLIDO tomando la primera palabra como apellido (revisar apellidos compuestos en `renames`, p. ej. "San Martin Rodrigo").
 4. **Agregar los torneos:** `Rscript scripts/merge_ratings.R`. Si quedan jugadores de torneos con coincidencias posibles sin resolver, el script se detiene y los lista (con `--allow-unresolved` se tratan como personas distintas). El script:
    - reemplaza los nombres de las partidas por el nombre recomendado;
@@ -109,6 +110,26 @@ Un libro de Excel con **una hoja por torneo**. En cada hoja: celda A1 = título 
    - agrega las partidas nuevas con fecha del torneo, hora desde las 12:00:00 (única para cada partida) y comentario `Torneo <título> R<n>`.
 5. **Resultados** en `outputs/`: `Club Tengen de Go - Registro de Partidas (Responses).xlsx` (misma hoja y columnas que la Google Sheet; reemplazar los datos de la Google Sheet con este contenido) y `tournament_import_report.csv` (estado de cada partida de torneo: `new`, `duplicate`, `conflict`). Revisar el reporte antes de reemplazar los datos.
 6. Para un torneo futuro: agregar su hoja al libro de torneos y repetir los pasos 2 a 5. Los `player_id` y las decisiones anteriores se conservan. Si después de reemplazar la Google Sheet se vuelve a ejecutar, no se agregan partidas duplicadas.
+
+### Regla de los dos nombres (jugadores excluidos)
+
+Todas las personas del índice y de los datos de rating deben tener **al menos dos nombres** (nombre y apellido). Un jugador cuyo nombre recomendado tiene una sola palabra y que tiene **menos de 5 partidas** (`MIN_GAMES_ONE_NAME` en `scripts/tengen_players.R`; cuenta las partidas de las hojas de partidas más las partidas de torneo nuevas) se **excluye**:
+
+- `build_player_index.R` lo saca de la hoja `index` y lo lista en la hoja `excluded`; en `lookup` queda con `excluded = TRUE` para que su `player_id` no cambie.
+- `merge_ratings.R` quita de los datos de salida **todas las partidas en que participe** (históricas y de torneo; ambos jugadores tienen que estar en el sistema). Las filas históricas se guardan, con sus nombres originales, en `outputs/excluded_games.xlsx` (mismo formato que la hoja de partidas); las partidas de torneo excluidas aparecen con estado `excluded` en `tournament_import_report.csv`.
+- La regla se evalúa en cada ejecución. **Para recuperar a un jugador**: agregar su apellido en `renames` (fila con su `player_id`, que figura en la hoja `excluded`; si no hay fila, agregarla a mano) y volver a ejecutar los dos scripts; o esperar a que llegue a 5 partidas. Sus partidas vuelven a los datos porque ambos scripts leen también `excluded_games.xlsx` además de la hoja de partidas (si ambas tienen una fila con el mismo `Timestamp`, vale la de la hoja).
+- Los jugadores con una sola palabra pero 5 o más partidas permanecen (con aviso `needs_surname`): ponerles apellido en `renames`.
+
+### Flujo de trabajo y consolidación de los datos
+
+1. Descargar la Google Sheet a `data/` (copia de solo lectura). **Antes de subir nada**, guardar una copia con fecha (p. ej. `... 20261124 pre-consolidacion.xlsx`) y, en Google Sheets, nombrar la versión actual en *Archivo > Historial de versiones* ("pre-consolidación").
+2. `Rscript scripts/build_player_index.R`; revisar `decisions`, `renames` y `excluded`; repetir hasta que no queden pendientes (primero unir duplicados, después poner apellidos).
+3. `Rscript scripts/merge_ratings.R`; revisar `tournament_import_report.csv` y `consolidation_log.csv` (una línea por ejecución: filas de entrada, de salida, excluidas y agregadas).
+4. Reemplazar los datos de la Google Sheet con `outputs/Club Tengen de Go - Registro de Partidas (Responses).xlsx`. Desde ese momento la Sheet es la fuente primaria: ya contiene los nombres recomendados y las partidas de torneo. Los nuevos torneos se agregan con los mismos scripts: los ya incorporados se detectan como `duplicate`, y los `player_id` se mantienen porque el índice reconoce también los nombres recomendados.
+5. **Cómo evitar que se pisen datos viejos:**
+   - `merge_ratings.R` **se detiene sin escribir nada** si el archivo de salida anterior tiene filas (que no sean de torneos) que no están en los datos de entrada, por ejemplo si se descargó por error una versión vieja de la Sheet. `--force` lo omite.
+   - No subir nunca a la Sheet una descarga vieja ni el contenido de una carpeta `outputs/` antigua.
+   - **No borrar** `outputs/player_index.xlsx` (ids, decisiones y cambios de nombre) ni `outputs/excluded_games.xlsx` (únicas copias, fuera de la Sheet, de las partidas excluidas). Conviene guardarlos junto con la copia previa a la consolidación.
 
 ### Problemas frecuentes
 

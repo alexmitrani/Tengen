@@ -16,6 +16,13 @@
 # (Anibal -> Aníbal, Nicolás -> Nico, Panchito -> Francisco).
 NAME_FIXES <- c(nicolas = "nico", panchito = "francisco")
 
+# Everyone in the index and the ratings must have at least two names (name and
+# surname). A player whose recommended name is a single word is removed from the
+# index and the ratings output unless they have at least this many games
+# (ratings games + new tournament games). Giving the player a surname (sheet
+# 'renames') or reaching this many games brings them back on the next run.
+MIN_GAMES_ONE_NAME <- 5
+
 normalize_name <- function(x) {
   x <- stringi::stri_trans_general(as.character(x), "Latin-ASCII")
   x <- tolower(trimws(x))
@@ -73,15 +80,23 @@ next_ids <- function(n, existing) {
 #  prior_lookup:     previous lookup (source, name_variant, player_id) to keep ids stable
 #  decisions:        previous decisions sheet (source, name_variant, merge_into, ...)
 #  renames:          previous rename sheet (player_id, new_name)
+#  tournament_games: tournament names, one element per use in a tournament game that is
+#                    not already in the ratings data (counted towards n_games_total)
+#  min_games:        single-name players with fewer games than this are excluded
+#                    (removed from `index`, listed in `excluded`; kept in `lookup`
+#                    with excluded = TRUE so that player ids stay stable)
 build_player_index <- function(ratings_names, tournament_names,
-                               prior_lookup = NULL, decisions = NULL, renames = NULL) {
+                               prior_lookup = NULL, decisions = NULL, renames = NULL,
+                               tournament_games = NULL, min_games = MIN_GAMES_ONE_NAME) {
   ratings_names <- trimws(ratings_names[!is.na(ratings_names)])
   counts <- table(ratings_names)
   r_vars <- data.frame(source = "ratings", name_variant = names(counts),
-                       n = as.integer(counts), stringsAsFactors = FALSE)
+                       n = as.integer(counts), nt = 0L, stringsAsFactors = FALSE)
   r_vars$full <- r_vars$name_variant
   t_names <- sort(unique(trimws(tournament_names[!is.na(tournament_names)])))
-  t_vars <- data.frame(source = "tournament", name_variant = t_names, n = 0L,
+  tg <- trimws(tournament_games[!is.na(tournament_games)])
+  t_vars <- data.frame(source = rep("tournament", length(t_names)), name_variant = t_names, n = rep(0L, length(t_names)),
+                       nt = as.integer(table(factor(tg, levels = t_names))),
                        stringsAsFactors = FALSE)
   t_vars$full <- tournament_to_firstname_surname(t_names)
   vars <- rbind(r_vars, t_vars)
@@ -123,6 +138,13 @@ build_player_index <- function(ratings_names, tournament_names,
   if (!is.null(prior_lookup) && nrow(prior_lookup) > 0) {
     prior_id <- prior_lookup$player_id[match(paste(vars$source, vars$name_variant),
                                              paste(prior_lookup$source, prior_lookup$name_variant))]
+    # After the consolidated data replaces the Google Sheet, ratings names are the
+    # recommended names of the previous index: match those too, so ids stay stable.
+    if ("recommended_name" %in% names(prior_lookup)) {
+      by_rec <- prior_lookup$player_id[match(vars$name_variant, prior_lookup$recommended_name)]
+      use <- is.na(prior_id) & vars$source == "ratings"
+      prior_id[use] <- by_rec[use]
+    }
   }
   ids <- setNames(rep(NA_character_, length(gkeys)), gkeys)
   for (g in gkeys) {
@@ -162,9 +184,14 @@ build_player_index <- function(ratings_names, tournament_names,
       has_ratings = any(v$source == "ratings"), has_tournament = any(v$source == "tournament"),
       ratings_names = paste(v$name_variant[v$source == "ratings"], collapse = "; "),
       tournament_names = paste(v$name_variant[v$source == "tournament"], collapse = "; "),
-      n_games_ratings = sum(v$n), stringsAsFactors = FALSE)
+      n_games_ratings = sum(v$n), n_games_tournament = sum(v$nt), stringsAsFactors = FALSE)
   }))
   groups <- groups[order(groups$player_id), ]
+  groups$n_games_total <- groups$n_games_ratings + groups$n_games_tournament
+  groups$excluded <- !grepl(" ", trimws(groups$recommended)) & groups$n_games_total < min_games
+  excl <- groups[groups$excluded, ]
+  groups <- groups[!groups$excluded, ]
+  vars$excluded <- vars$player_id %in% excl$player_id
   groups$suggested_matches <- vapply(seq_len(nrow(groups)), .suggest_for, character(1), groups = groups)
   groups$suggested_match_player_id <- vapply(seq_len(nrow(groups)), .suggest_for, character(1),
                                              groups = groups, ids = TRUE)
@@ -176,10 +203,17 @@ build_player_index <- function(ratings_names, tournament_names,
 
   index <- groups[, c("index", "player_id", "recommended", "ratings_names",
                       "tournament_names", "status", "needs_review", "needs_surname",
-                      "n_games_ratings")]
+                      "n_games_ratings", "n_games_tournament", "n_games_total")]
   names(index)[3] <- "recommended_name"
 
-  lookup <- vars[, c("source", "name_variant", "player_id", "recommended")]
+  excluded <- data.frame(player_id = excl$player_id, recommended_name = excl$recommended,
+                         ratings_names = excl$ratings_names, tournament_names = excl$tournament_names,
+                         n_games_ratings = excl$n_games_ratings,
+                         n_games_tournament = excl$n_games_tournament,
+                         n_games_total = excl$n_games_total, stringsAsFactors = FALSE)
+  excluded <- excluded[order(-excluded$n_games_total, excluded$player_id), ]
+
+  lookup <- vars[, c("source", "name_variant", "player_id", "recommended", "excluded")]
   names(lookup)[4] <- "recommended_name"
 
   # decisions sheet: pending rows + decisions already applied
@@ -205,12 +239,12 @@ build_player_index <- function(ratings_names, tournament_names,
   ids <- c(keep, todo)
   renames <- data.frame(player_id = ids,
                         current_name = index$recommended_name[match(ids, index$player_id)],
-                        n_games_ratings = index$n_games_ratings[match(ids, index$player_id)],
+                        n_games_total = index$n_games_total[match(ids, index$player_id)],
                         new_name = c(if (!is.null(old)) old$new_name, rep(NA_character_, length(todo))),
                         stringsAsFactors = FALSE)
   renames <- renames[!is.na(renames$current_name), ]
-  renames <- renames[order(!is.na(renames$new_name), -renames$n_games_ratings), ]
-  list(index = index, lookup = lookup, decisions = new_dec, renames = renames)
+  renames <- renames[order(!is.na(renames$new_name), -renames$n_games_total), ]
+  list(index = index, lookup = lookup, decisions = new_dec, renames = renames, excluded = excluded)
 }
 
 # Map names to recommended names. Unknown names are returned unchanged and

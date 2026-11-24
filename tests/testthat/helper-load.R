@@ -24,3 +24,6 @@ make_workbook <- function(path) {
   openxlsx::writeData(wb, "NoDate", as.data.frame(s3), colNames = FALSE)
   openxlsx::saveWorkbook(wb, path, overwrite = TRUE)
 }
+
+# build_player_index() without the exclusion rule (min_games = 0), for tests of other behaviour
+bpi <- function(..., min_games = 0) build_player_index(..., min_games = min_games)

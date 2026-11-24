@@ -13,7 +13,7 @@ library(ggplot2)
 library(plotly)
 library(PlayerRatings)
 
-app_version <- "0.1.0"  # versión de la aplicación y de los scripts de importación (ver README.md)
+app_version <- "0.2.0"  # versión de la aplicación y de los scripts de importación (ver README.md)
 
 # theme -------------------------------------------------------------------
 

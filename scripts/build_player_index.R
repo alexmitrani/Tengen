@@ -9,8 +9,11 @@ source("scripts/tengen_merge.R")
 ratings_file    <- "data/Club Tengen de Go - Registro de Partidas (Responses).xlsx"
 tournaments_file <- "data/Torneos CMM 2026.xlsx"
 index_file      <- "outputs/player_index.xlsx"
+archive_file    <- "outputs/excluded_games.xlsx"   # games dropped by merge_ratings.R (see README)
 
 ratings <- read_ratings(ratings_file)
+if (file.exists(archive_file)) ratings <- combine_ratings_archive(ratings, read_ratings(archive_file))
+games   <- read_all_tournaments(tournaments_file)
 t_names <- tournament_names_in(tournaments_file)
 
 # keep earlier ids and the user's decisions / renames if the index already exists
@@ -23,12 +26,19 @@ if (file.exists(index_file)) {
   if ("renames" %in% sheets) prior$renames <- rd("renames")
 }
 
-res <- build_player_index(c(ratings[[3]], ratings[[4]]), t_names,
-                          prior$lookup, prior$decisions, prior$renames)
+r_names <- c(ratings[[3]], ratings[[4]])
+# Pass 1 (no exclusions) gives every name an id, so that we can see which tournament games
+# are new. Pass 2 counts ratings games + new tournament games per player and excludes
+# players with a single name and fewer than MIN_GAMES_ONE_NAME games.
+pass1 <- build_player_index(r_names, t_names, prior$lookup, prior$decisions, prior$renames,
+                            min_games = 0)
+t_games <- new_tournament_names(ratings, games, pass1$lookup)
+res <- build_player_index(r_names, t_names, pass1$lookup, prior$decisions, prior$renames,
+                          tournament_games = t_games)
 
 dir.create("outputs", showWarnings = FALSE)
 wb <- openxlsx::createWorkbook()
-for (s in c("index", "decisions", "renames", "lookup")) {
+for (s in c("index", "decisions", "renames", "excluded", "lookup")) {
   openxlsx::addWorksheet(wb, s)
   openxlsx::writeData(wb, s, res[[s]])
   openxlsx::setColWidths(wb, s, cols = seq_len(ncol(res[[s]])), widths = "auto")
@@ -36,6 +46,9 @@ for (s in c("index", "decisions", "renames", "lookup")) {
 }
 openxlsx::saveWorkbook(wb, index_file, overwrite = TRUE)
 
+cat(sprintf("%d players excluded (a single name and fewer than %d games): see sheet 'excluded'. Add a surname in sheet 'renames' to bring one back.
+",
+            nrow(res$excluded), MIN_GAMES_ONE_NAME))
 n_review <- sum(res$index$needs_review)
 cat(sprintf("Player index written to %s: %d players (%d linked, %d ratings only, %d tournament only).\n",
             index_file, nrow(res$index), sum(res$index$status == "linked"),

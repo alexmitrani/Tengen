@@ -9,6 +9,41 @@ read_ratings <- function(path) {
   d
 }
 
+# Names in the lookup that belong to excluded players (single name, too few games).
+excluded_ids <- function(lookup) {
+  if (!"excluded" %in% names(lookup)) return(character())
+  unique(lookup$player_id[lookup$excluded %in% c(TRUE, "TRUE")])
+}
+
+# Logical vector: ratings rows in which the black or white player is excluded.
+ratings_excluded_rows <- function(ratings, lookup) {
+  ex <- excluded_ids(lookup)
+  l <- lookup[lookup$source == "ratings", ]
+  id_of <- function(x) l$player_id[match(trimws(x), l$name_variant)]
+  id_of(ratings[[3]]) %in% ex | id_of(ratings[[4]]) %in% ex
+}
+
+# Ratings data plus the archive of previously dropped rows (same 8 columns, see
+# write_ratings_workbook). A row in the archive is ignored when the ratings data has a row
+# with the same timestamp (the Google Sheet wins). Keeping the archive in the input means
+# the player index sees every game, so a dropped player can come back when they get a
+# surname or enough games.
+combine_ratings_archive <- function(ratings, archive) {
+  if (is.null(archive) || nrow(archive) == 0) return(ratings)
+  names(archive) <- names(ratings)
+  archive[[1]] <- as.POSIXct(archive[[1]], tz = "UTC")
+  keep <- !as.numeric(archive[[1]]) %in% as.numeric(as.POSIXct(ratings[[1]], tz = "UTC"))
+  rbind(ratings, archive[keep, ])
+}
+
+# Tournament names (black and white, one per use) of the games that are not yet in the
+# ratings data, i.e. the games that would be added. Used to count games per player.
+new_tournament_names <- function(ratings, games, lookup) {
+  res <- merge_tournament_games(ratings, games, lookup)
+  new <- games[res$report$status == "new", ]
+  c(new$black_name, new$white_name)
+}
+
 tournament_tag <- function(title) {
   if (grepl("^torneo", normalize_name(title))) title else paste("Torneo", title)
 }
@@ -35,11 +70,14 @@ merge_tournament_games <- function(ratings, games, lookup) {
          call. = FALSE)
   }
   g_winner <- ifelse(games$winner == "Negro", g_black, g_white)
+  ex <- excluded_ids(lookup)
+  g_excl <- g_black %in% ex | g_white %in% ex
   g_black_name <- resolve_names(games$black_name, "tournament", lookup)
   g_white_name <- resolve_names(games$white_name, "tournament", lookup)
 
   status <- character(nrow(games)); reason <- character(nrow(games)); match_row <- integer(nrow(games))
   for (i in seq_len(nrow(games))) {
+    if (g_excl[i]) { status[i] <- "excluded"; reason[i] <- "player with a single name and too few games"; next }
     same_pair <- !is.na(r_black) & !is.na(r_white) & !used &
       ((r_black == g_black[i] & r_white == g_white[i]) | (r_black == g_white[i] & r_white == g_black[i]))
     tkey <- normalize_name(games$title[i])
