@@ -15,7 +15,7 @@
 #'     \item{rating_por_unidad_handicap}{rating equivalente a una piedra de handicap.}
 #'     \item{handicap_factor}{factor según el tamaño del tablero.}
 #'     \item{const_a, const_c, const_d}{constantes de la fórmula de rango.}
-#'     \item{rango_minimo}{rango mínimo de la tabla (30 kyu).}
+#'     \item{rango_minimo}{rango mínimo de la tabla y del gráfico (30 kyu).}
 #'     \item{init}{rating, desviación y volatilidad iniciales.}
 #'     \item{personas_max_ratings_grafico}{máximo de personas en el gráfico si no se elige ninguna.}
 #'     \item{minimo_partidos}{partidos que distinguen los grupos 1 y 2.}
@@ -41,12 +41,28 @@ rating_parameters <- function() {
 #'
 #' @param rating vector de ratings.
 #' @param params supuestos, como los de [rating_parameters()].
-#' @return el rango de cada rating. No se aplica el rango mínimo. Para los
+#' @return el rango de cada rating. No se aplica el rango mínimo (ver
+#'   [apply_min_rank()]). Para los
 #'   ratings sin logaritmo definido el resultado es `NaN` o `-Inf`.
 #' @keywords internal
 rating_to_rank <- function(rating, params = rating_parameters()) {
   # algunos ratings calculados son negativos; el aviso de log() no aporta
   round(suppressWarnings(log(rating / params$const_a)) * params$const_c + params$const_d, 1)
+}
+
+#' Aplicar el rango mínimo
+#'
+#' Algunos ratings calculados quedan bajo el rango mínimo o son negativos, en cuyo
+#' caso la fórmula de rango no está definida. A todos se les asigna el rango
+#' mínimo, tanto en la tabla como en el gráfico.
+#'
+#' @param rango vector de rangos, como los de [rating_to_rank()].
+#' @inheritParams rating_to_rank
+#' @return los rangos, sin valores bajo el mínimo, faltantes ni infinitos
+#'   negativos.
+#' @keywords internal
+apply_min_rank <- function(rango, params = rating_parameters()) {
+  ifelse(is.na(rango) | rango < params$rango_minimo, params$rango_minimo, rango)
 }
 
 #' Calcular los ratings Glicko-2
@@ -78,8 +94,7 @@ calculate_ratings <- function(partidas, params = rating_parameters()) {
                   partidos = Games, victorias = Win, derrotas = Loss)
   names(resultados)[names(resultados) == "Deviation"] <- "desviaci\u00f3n"
 
-  rango <- rating_to_rank(resultados$rating, params)
-  resultados$rango <- ifelse(is.na(rango) | rango < params$rango_minimo, params$rango_minimo, rango)
+  resultados$rango <- apply_min_rank(rating_to_rank(resultados$rating, params), params)
 
   columnas <- c("grupo", "persona", "rating", "rango", "desviaci\u00f3n", "partidos",
                 "victorias", "derrotas")
@@ -125,7 +140,7 @@ rating_history <- function(calculo, params = rating_parameters()) {
   history_long %>%
     dplyr::left_join(fechas, by = "periodo") %>%
     dplyr::mutate(fecha = as.Date(as.character(tp), "%Y%m%d"),
-                  rango = rating_to_rank(rating, params)) %>%
+                  rango = apply_min_rank(rating_to_rank(rating, params), params)) %>%
     dplyr::select(fecha, persona, rating, rango) %>%
     dplyr::left_join(calculo$persona_incluir, by = "persona")
 }

@@ -12,7 +12,8 @@ rating_to_rank(rating, params = rating_parameters())
 \item{params}{supuestos, como los de \code{\link[=rating_parameters]{rating_parameters()}}.}
 }
 \value{
-el rango de cada rating. No se aplica el rango mínimo. Para los
+el rango de cada rating. No se aplica el rango mínimo (ver
+\code{\link[=apply_min_rank]{apply_min_rank()}}). Para los
 ratings sin logaritmo definido el resultado es \code{NaN} o \code{-Inf}.
 }
 \description{

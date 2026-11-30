@@ -108,3 +108,35 @@ test_that("static files and the version are found in the package", {
   expect_true(file.exists(system.file("app", "www", "tengen.png", package = "Tengen")))
   expect_match(app_version(), "^[0-9]+\\.[0-9]+\\.[0-9]+$")
 })
+
+# a sheet in which one player's rating ends below zero: three losses on one day
+# despite large handicaps
+negative_rating_sheet <- function() {
+  data.frame(
+    Timestamp = c("01/01/2026 10:00:00", "02/01/2026 10:01:00", "02/01/2026 10:02:00",
+                  "02/01/2026 10:03:00"),
+    Email = "x@example.com",
+    black = c("Ana Prueba", "Beto Prueba", "Beto Prueba", "Beto Prueba"),
+    white = c("Carla Prueba", "Carla Prueba", "Carla Prueba", "Carla Prueba"),
+    board = c("19 x 19", "9 x 9", "9 x 9", "9 x 9"),
+    handicap = c(0, 6, 6, 6),
+    winner = c("Negro", "Blanco", "Blanco", "Blanco"),
+    comment = NA_character_)
+}
+
+test_that("the rank history has the same minimum as the rating table", {
+  d <- load_app_data("unused", raw = negative_rating_sheet())
+  h <- d$history_long2
+  expect_true(any(h$rating < 0))           # the case being tested
+  expect_true(all(is.finite(h$rango)))
+  expect_gte(min(h$rango), -30)
+  expect_equal(d$resultados$rango[d$resultados$persona == "Beto Prueba"], -30)
+})
+
+test_that("the chart can be drawn for a player with a negative rating", {
+  d <- load_app_data("unused", raw = negative_rating_sheet())
+  shiny::testServer(app_server(d), {
+    session$setInputs(persona_Input_games = "Beto Prueba")
+    expect_no_error(output$history_plot)
+  })
+})

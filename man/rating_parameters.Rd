@@ -12,7 +12,7 @@ una lista con:
 \item{rating_por_unidad_handicap}{rating equivalente a una piedra de handicap.}
 \item{handicap_factor}{factor según el tamaño del tablero.}
 \item{const_a, const_c, const_d}{constantes de la fórmula de rango.}
-\item{rango_minimo}{rango mínimo de la tabla (30 kyu).}
+\item{rango_minimo}{rango mínimo de la tabla y del gráfico (30 kyu).}
 \item{init}{rating, desviación y volatilidad iniciales.}
 \item{personas_max_ratings_grafico}{máximo de personas en el gráfico si no se elige ninguna.}
 \item{minimo_partidos}{partidos que distinguen los grupos 1 y 2.}

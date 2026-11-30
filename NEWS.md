@@ -1,3 +1,8 @@
+# Tengen 0.3.1
+
+- El gráfico aplica el mismo rango mínimo (30 kyu) que la tabla. Antes fallaba
+  al elegir a una persona con algún rating negativo.
+
 # Tengen 0.3.0
 
 - El proyecto es ahora un paquete de R. La aplicación se ejecuta con `run_app()`;
