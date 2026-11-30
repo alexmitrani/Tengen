@@ -77,6 +77,36 @@ format_comment <- function(x) {
 }
 
 
+#' Agregar el oponente a cada fila de persona-partida
+#'
+#' Las partidas se identifican por \code{partida} y no por la fecha y hora, porque
+#' dos partidas distintas pueden tener la misma (p. ej. filas pegadas a mano en
+#' la Google Sheet).
+#'
+#' @param partidas data frame con dos filas por partida y las columnas
+#'   \code{partida} (identificador único), \code{color} (1 = negro, 2 = blanco)
+#'   y \code{persona}.
+#' @return el mismo data frame, con las filas en el mismo orden, más la columna
+#'   \code{oponente}. Se detiene con un error si el identificador no permite
+#'   encontrar exactamente un oponente.
+add_opponents <- function(partidas) {
+  oponentes <- dplyr::transmute(partidas, partida, color = 3 - color, oponente = persona)
+  dplyr::left_join(partidas, oponentes, by = c("partida", "color"), relationship = "one-to-one")
+}
+
+
+#' Quitar las partidas de una persona contra sí misma
+#'
+#' Son errores de ingreso: no se muestran ni entran en el cálculo de rating.
+#'
+#' @param partidas data frame con las columnas \code{persona} y \code{oponente}.
+#' @return las filas en que \code{persona} y \code{oponente} no son la misma. Las
+#'   filas sin alguno de los dos nombres se mantienen.
+remove_self_games <- function(partidas) {
+  dplyr::filter(partidas, !dplyr::coalesce(persona == oponente, FALSE))
+}
+
+
 # data processing ---------------------------------------------------------
 
   # el enlace a la Google Sheet es privado: se lee de una variable de entorno y
@@ -103,6 +133,9 @@ format_comment <- function(x) {
 
   mydf$fecha_hora <- as.POSIXct(mydf$fecha_hora, format="%d/%m/%Y %H:%M:%S", tz = "UTC")
 
+  # identificador de cada partida (una por fila de la Google Sheet)
+  mydf$partida <- seq_len(nrow(mydf))
+
   mydf <- mydf %>%
     mutate(victoria = ifelse(victoria=="Negro", 1, 2))
 
@@ -128,16 +161,10 @@ format_comment <- function(x) {
 
   # merge on oponente name
 
-  mydf2 <- mydf %>%
-    select(fecha_hora, persona, color) %>%
-    rename(oponente = persona) %>%
-    mutate(color = if_else(color==1, 2, 1))
-
-  mydf <- mydf %>%
-    left_join(mydf2) %>%
+  # las partidas de una persona contra sí misma se quitan de todos los datos
+  mydf <- add_opponents(mydf) %>%
+    remove_self_games() %>%
     mutate(color = ifelse(color==1, "negro", "blanco"))
-
-  rm(mydf2)
 
   # prepare final games data
 
@@ -426,7 +453,7 @@ server <- function(input, output, session) {
   })
 
   output$numero_partidos <- renderText({
-    numero_partidos <- nrow(mydf %>% group_by(fecha_hora) %>% summarize(count = n()) %>% ungroup())
+    numero_partidos <- nrow(mydf)  # mydf tiene una fila por partida (la de negras)
     numero_partidos
   })
 

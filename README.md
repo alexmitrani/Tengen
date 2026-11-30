@@ -80,6 +80,10 @@ Resumen de las partidas por persona, oponente, tamaño del tablero y handicap. M
 
 Se muestran los datos detallados de todas las partidas, en orden descendiente de fecha/hora - los casos más recientes arriba. Hay una fila por persona-partida, es decir dos filas por partida.
 
+Cada fila de la Google Sheet es una partida distinta, aunque dos filas tengan la misma fecha y hora (función `add_opponents()` en `app.R`).
+
+Las filas con la misma persona jugando con negras y con blancas son errores de ingreso: la aplicación las quita de todos sus datos (rating, gráfico, resumen, partidas y cantidad de partidas del encabezado; función `remove_self_games()`). Siguen en la Google Sheet, donde se pueden corregir.
+
 En la columna de comentarios, si el comentario comienza con una dirección web (`http://` o `https://`), esa dirección se muestra como un enlace. Todo el resto del texto se muestra tal como se escribió: el código HTML no se interpreta (función `format_comment()` en `app.R`).
 
 # Configuración y publicación

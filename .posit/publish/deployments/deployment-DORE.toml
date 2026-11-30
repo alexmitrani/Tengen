@@ -10,11 +10,12 @@ id = "01a05a01-9c74-56e2-7a91-d98518d03895"
 dashboard_url = "https://connect.posit.cloud/clubtengen/content/01a05a01-9c74-56e2-7a91-d98518d03895"
 direct_url = "https://01a05a01-9c74-56e2-7a91-d98518d03895.share.connect.posit.cloud"
 logs_url = "https://connect.posit.cloud/clubtengen/content/01a05a01-9c74-56e2-7a91-d98518d03895/history"
-deployed_at = "2026-11-30T02:49:14.316Z"
-bundle_id = "01a22a5b-1efe-31a6-1f3f-ee964f70e76c"
+deployed_at = "2026-11-30T02:59:56.534Z"
+bundle_id = "01a22a64-cebc-d74f-83f1-733580b9b935"
 files = [
     ".posit/publish/deployments/deployment-DORE.toml",
     "app.R",
+    "www/tengen.png",
 ]
 
 [connect_cloud]
@@ -27,6 +28,7 @@ entrypoint = "app.R"
 title = "tengen-app"
 files = [
     "/app.R",
+    "/www/tengen.png",
     "/.posit/publish/tengen-app-G2OQ.toml",
     "/.posit/publish/deployments/deployment-DORE.toml",
 ]
@@ -5206,9 +5208,4 @@ needs_compilation = "yes"
 author = "Gábor Csárdi [aut, cre], Kuba Podgórski [ctb], Rich Geldreich [ctb], Posit Software, PBC [cph, fnd] (ROR: <https://ror.org/03wc8by49>)"
 maintainer = "Gábor Csárdi <csardi.gabor@gmail.com>"
 repository = "CRAN"
-
-[deployment_error]
-code = "deployFailed"
-message = "Runtime error: Unable to start the app due to a runtime error. Please check the logs for more information."
-operation = "publish"
 
