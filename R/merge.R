@@ -1,21 +1,38 @@
-# Merge tournament games into the ratings data.
-# See README.md, section "Importar resultados de torneos".
+# Agregar las partidas de torneos a las partidas.
 
+#' Nombre de la hoja de partidas
+#'
+#' Es el nombre de la hoja de respuestas de la Google Sheet.
+#' @keywords internal
 RATINGS_SHEET <- "Form responses 1"
 
+#' Leer el libro de partidas
+#'
+#' @param path ruta de la copia en Excel de la Google Sheet.
+#' @return la hoja de respuestas, que debe tener 8 columnas.
+#' @keywords internal
 read_ratings <- function(path) {
   d <- readxl::read_excel(path, sheet = RATINGS_SHEET)
   if (ncol(d) != 8) stop("Unexpected ratings workbook: expected 8 columns", call. = FALSE)
   d
 }
 
-# Names in the lookup that belong to excluded players (single name, too few games).
+#' Identificadores de los jugadores excluidos
+#'
+#' @param lookup tabla `lookup` del índice de jugadores.
+#' @return los identificadores con `excluded = TRUE`.
+#' @keywords internal
 excluded_ids <- function(lookup) {
   if (!"excluded" %in% names(lookup)) return(character())
   unique(lookup$player_id[lookup$excluded %in% c(TRUE, "TRUE")])
 }
 
-# Logical vector: ratings rows in which the black or white player is excluded.
+#' Partidas en que participa un jugador excluido
+#'
+#' @param ratings data frame con las 8 columnas de la planilla de partidas.
+#' @inheritParams excluded_ids
+#' @return un vector lógico, uno por fila.
+#' @keywords internal
 ratings_excluded_rows <- function(ratings, lookup) {
   ex <- excluded_ids(lookup)
   l <- lookup[lookup$source == "ratings", ]
@@ -23,11 +40,16 @@ ratings_excluded_rows <- function(ratings, lookup) {
   id_of(ratings[[3]]) %in% ex | id_of(ratings[[4]]) %in% ex
 }
 
-# Ratings data plus the archive of previously dropped rows (same 8 columns, see
-# write_ratings_workbook). A row in the archive is ignored when the ratings data has a row
-# with the same timestamp (the Google Sheet wins). Keeping the archive in the input means
-# the player index sees every game, so a dropped player can come back when they get a
-# surname or enough games.
+#' Sumar las partidas archivadas
+#'
+#' Las filas del archivo de partidas excluidas se agregan a los datos, salvo cuando
+#' la planilla ya tiene una fila con la misma fecha y hora (vale la planilla). Así
+#' el índice ve todas las partidas y un jugador excluido puede volver.
+#'
+#' @inheritParams ratings_excluded_rows
+#' @param archive filas archivadas, con las mismas 8 columnas.
+#' @return los datos combinados.
+#' @keywords internal
 combine_ratings_archive <- function(ratings, archive) {
   if (is.null(archive) || nrow(archive) == 0) return(ratings)
   names(archive) <- names(ratings)
@@ -36,22 +58,38 @@ combine_ratings_archive <- function(ratings, archive) {
   rbind(ratings, archive[keep, ])
 }
 
-# Tournament names (black and white, one per use) of the games that are not yet in the
-# ratings data, i.e. the games that would be added. Used to count games per player.
+#' Nombres de las partidas de torneo nuevas
+#'
+#' @inheritParams merge_tournament_games
+#' @return los nombres (negras y blancas, uno por uso) de las partidas que se
+#'   agregarían.
+#' @keywords internal
 new_tournament_names <- function(ratings, games, lookup) {
   res <- merge_tournament_games(ratings, games, lookup)
   new <- games[res$report$status == "new", ]
   c(new$black_name, new$white_name)
 }
 
+#' Etiqueta de un torneo
+#'
+#' @param title título del torneo.
+#' @return el título, comenzando con la palabra `Torneo`.
+#' @keywords internal
 tournament_tag <- function(title) {
   if (grepl("^torneo", normalize_name(title))) title else paste("Torneo", title)
 }
 
-# ratings: data frame with the 8 original columns (names resolved to recommended names
-#          is NOT required: ids are looked up from the raw names)
-# games:   output of read_all_tournaments()
-# Returns list(new_rows, duplicates, conflicts), new_rows having the ratings layout.
+#' Agregar partidas de torneo a las partidas
+#'
+#' Una partida ya registrada (mismo par de personas y mismo ganador, con la etiqueta
+#' del torneo o en el mismo día) no se agrega. Una partida con la misma etiqueta y
+#' otro ganador se marca como `conflict` y tampoco se agrega.
+#'
+#' @inheritParams ratings_excluded_rows
+#' @param games partidas de torneo, como las entrega [read_all_tournaments()].
+#' @return una lista con `new_rows` (filas nuevas, con el formato de la planilla) y
+#'   `report` (el estado de cada partida de torneo).
+#' @keywords internal
 merge_tournament_games <- function(ratings, games, lookup) {
   id_of <- function(x, source) {
     l <- lookup[lookup$source == source, ]
@@ -65,7 +103,7 @@ merge_tournament_games <- function(ratings, games, lookup) {
 
   g_black <- id_of(games$black_name, "tournament"); g_white <- id_of(games$white_name, "tournament")
   if (anyNA(c(g_black, g_white))) {
-    stop("Tournament names missing from the player index; re-run scripts/build_player_index.R: ",
+    stop("Tournament names missing from the player index; re-run update_player_index(): ",
          paste(unique(c(games$black_name[is.na(g_black)], games$white_name[is.na(g_white)])), collapse = ", "),
          call. = FALSE)
   }
@@ -126,7 +164,11 @@ merge_tournament_games <- function(ratings, games, lookup) {
   list(new_rows = new_rows, report = report)
 }
 
-# Replace names in the 8-column ratings data by recommended names.
+#' Reemplazar los nombres por los nombres recomendados
+#'
+#' @inheritParams ratings_excluded_rows
+#' @return los datos con los nombres reemplazados.
+#' @keywords internal
 apply_recommended_names <- function(ratings, lookup) {
   for (j in 3:4) {
     r <- resolve_names(ratings[[j]], "ratings", lookup)
@@ -135,6 +177,12 @@ apply_recommended_names <- function(ratings, lookup) {
   ratings
 }
 
+#' Escribir el libro de partidas
+#'
+#' @param df data frame con las 8 columnas de la planilla de partidas.
+#' @param path ruta del archivo que se escribe.
+#' @return se usa por su efecto: escribe el archivo.
+#' @keywords internal
 write_ratings_workbook <- function(df, path) {
   wb <- openxlsx::createWorkbook()
   openxlsx::addWorksheet(wb, RATINGS_SHEET)

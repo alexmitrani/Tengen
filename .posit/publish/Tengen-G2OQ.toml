@@ -7,7 +7,10 @@ entrypoint = "app.R"
 title = "tengen-app"
 files = [
     "/app.R",
-    "/www/tengen.png",
+    "/DESCRIPTION",
+    "/NAMESPACE",
+    "/R",
+    "/inst",
     "/.posit/publish/tengen-app-G2OQ.toml",
     "/.posit/publish/deployments/deployment-DORE.toml",
 ]

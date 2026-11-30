@@ -1,9 +1,3 @@
-root <- normalizePath(file.path("..", ".."), mustWork = FALSE)
-if (!file.exists(file.path(root, "scripts", "tengen_players.R"))) root <- getwd()
-for (f in c("tengen_players.R", "import_opengotha.R", "tengen_merge.R")) {
-  source(file.path(root, "scripts", f), local = FALSE)
-}
-
 # Small OpenGotha-like workbook in a temp file
 make_workbook <- function(path) {
   s1 <- rbind(

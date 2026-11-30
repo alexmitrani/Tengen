@@ -1,0 +1,13 @@
+---
+title: "Tengen: ratings del Club Tengen de Go"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{Tengen: ratings del Club Tengen de Go}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r readme, child="../README.md"}
+```

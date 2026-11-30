@@ -1,12 +1,17 @@
 # OpenGotha tournament workbook importer.
-# See README.md, section "Importar resultados de torneos".
 #
 # Expected layout of every sheet: row 1 = tournament title; a header row whose
 # first cell is "Num" (columns Num, Name, "R 1", "R 2", ...); one row per player;
 # below the table a cell starting with "OpenGotha" and, directly below it, the
 # tournament date (Excel date/time or text like "24/01/2026 18:32:00").
 
-# Parse one result cell, e.g. "12+", "4-/w0", "0+" (bye). Returns NULL for empty.
+#' Leer una celda de resultado de OpenGotha
+#'
+#' @param x contenido de la celda, p. ej. `"12+"`, `"4-/w0"` o `"0+"` (descanso).
+#' @return `NULL` si la celda está vacía; si no, una lista con `opponent`,
+#'   `result`, `colour` y `handicap`. Se detiene con celdas no reconocidas y con
+#'   empates.
+#' @keywords internal
 parse_result_cell <- function(x) {
   x <- trimws(as.character(x))
   if (is.na(x) || x == "") return(NULL)
@@ -18,7 +23,11 @@ parse_result_cell <- function(x) {
        handicap = if (m[5] == "") NA_integer_ else as.integer(m[5]))
 }
 
-# Date from the cell below the "OpenGotha" cell. Returns a Date.
+#' Encontrar la fecha del torneo
+#'
+#' @param raw matriz con el contenido de una hoja de torneo.
+#' @return la fecha escrita debajo de la celda que comienza con `OpenGotha`, o `NA`.
+#' @keywords internal
 find_opengotha_date <- function(raw) {
   hit <- which(grepl("^OpenGotha", raw))
   if (length(hit) == 0) return(as.Date(NA))
@@ -31,6 +40,11 @@ find_opengotha_date <- function(raw) {
   as.Date(as.POSIXct(v, format = "%d/%m/%Y %H:%M:%S", tz = "UTC"))
 }
 
+#' Determinar el tamaño del tablero
+#'
+#' @param ... textos donde buscar (nombre de la hoja y título del torneo).
+#' @return `"9 x 9"`, `"13 x 13"` o `"19 x 19"` (este último si no se encuentra).
+#' @keywords internal
 detect_board <- function(...) {
   for (s in c(...)) {
     m <- regmatches(s, regexec("(9|13|19) ?x ?(9|13|19)", s))[[1]]
@@ -39,7 +53,12 @@ detect_board <- function(...) {
   "19 x 19"
 }
 
-# One tidy row per game for one sheet.
+#' Leer una hoja de torneo
+#'
+#' @param path ruta del libro de Excel.
+#' @param sheet nombre de la hoja.
+#' @return un data frame con una fila por partida, o `NULL` si no hay partidas.
+#' @keywords internal
 read_opengotha_sheet <- function(path, sheet) {
   raw <- suppressMessages(readxl::read_excel(path, sheet = sheet, col_names = FALSE,
                                              col_types = "text", .name_repair = "minimal"))
@@ -118,6 +137,12 @@ read_opengotha_sheet <- function(path, sheet) {
   out[order(out$round, out$black_num), ]
 }
 
+#' Leer todos los torneos de un libro
+#'
+#' @inheritParams read_opengotha_sheet
+#' @param sheets hojas que se leen; por defecto, todas.
+#' @return las partidas de todas las hojas, con la columna `sheet_order`.
+#' @keywords internal
 read_all_tournaments <- function(path, sheets = NULL) {
   if (is.null(sheets)) sheets <- readxl::excel_sheets(path)
   res <- lapply(sheets, read_opengotha_sheet, path = path)
@@ -129,6 +154,11 @@ read_all_tournaments <- function(path, sheets = NULL) {
   out
 }
 
+#' Nombres que aparecen en un libro de torneos
+#'
+#' @inheritParams read_opengotha_sheet
+#' @return los nombres distintos de todas las hojas.
+#' @keywords internal
 tournament_names_in <- function(path) {
   raw_names <- lapply(readxl::excel_sheets(path), function(s) {
     raw <- suppressMessages(readxl::read_excel(path, sheet = s, col_names = FALSE,

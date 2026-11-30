@@ -1,69 +1,71 @@
 test_that("normalisation folds accents and case", {
-  expect_equal(normalize_name("  Álvaro  "), "alvaro")
-  expect_equal(name_key("Nicolás"), "nico"); expect_equal(name_key("Panchito"), "francisco")
+  expect_equal(normalize_name("  Inés  "), "ines")
+  fixes <- c(tomas = "tomi", paquita = "francisca")
+  expect_equal(name_key("Tomás", fixes), "tomi"); expect_equal(name_key("Paquita", fixes), "francisca")
+  expect_equal(name_key("Tomás"), "tomas")
 })
 
 test_that("only strong evidence merges players; similar names stay separate", {
-  r <- c("Alvaro", "Álvaro", "Álvaro", "Cris", "Cristian Villacura", "Felipe", "Felipe Bustos", "Alex")
-  t <- c("Villacura Cristian", "Bustos Felipe", "Mitrani Alex", "Kezuka Akiko")
+  r <- c("Ines", "Inés", "Inés", "Dani", "Daniel Quiroga", "Hugo", "Hugo Zamora", "Pia")
+  t <- c("Quiroga Daniel", "Zamora Hugo", "Valdes Pia", "Ferrer Olga")
   x <- bpi(r, t)
   l <- x$lookup
   id <- function(n, s) l$player_id[l$source == s & l$name_variant == n]
-  expect_equal(id("Alvaro", "ratings"), id("Álvaro", "ratings"))                 # accent fold
-  expect_equal(id("Villacura Cristian", "tournament"), id("Cristian Villacura", "ratings"))
-  expect_equal(id("Bustos Felipe", "tournament"), id("Felipe Bustos", "ratings"))
-  expect_false(id("Cris", "ratings") == id("Cristian Villacura", "ratings"))     # NOT merged
-  expect_false(id("Felipe", "ratings") == id("Felipe Bustos", "ratings"))
-  expect_false(id("Mitrani Alex", "tournament") == id("Alex", "ratings"))        # needs a decision
-  expect_true(x$index$needs_review[x$index$recommended_name == "Alex Mitrani"])
+  expect_equal(id("Ines", "ratings"), id("Inés", "ratings"))                 # accent fold
+  expect_equal(id("Quiroga Daniel", "tournament"), id("Daniel Quiroga", "ratings"))
+  expect_equal(id("Zamora Hugo", "tournament"), id("Hugo Zamora", "ratings"))
+  expect_false(id("Dani", "ratings") == id("Daniel Quiroga", "ratings"))     # NOT merged
+  expect_false(id("Hugo", "ratings") == id("Hugo Zamora", "ratings"))
+  expect_false(id("Valdes Pia", "tournament") == id("Pia", "ratings"))        # needs a decision
+  expect_true(x$index$needs_review[x$index$recommended_name == "Pia Valdes"])
   expect_equal(length(unique(l$player_id)), nrow(x$index))
 })
 
 test_that("decisions merge players and ids stay stable", {
-  r <- c("Alex", "Cris"); t <- c("Mitrani Alex")
+  r <- c("Pia", "Dani"); t <- c("Valdes Pia")
   x1 <- bpi(r, t)
-  dec <- data.frame(source = "tournament", name_variant = "Mitrani Alex", merge_into = "Alex")
+  dec <- data.frame(source = "tournament", name_variant = "Valdes Pia", merge_into = "Pia")
   x2 <- bpi(r, t, prior_lookup = x1$lookup, decisions = dec)
   l <- x2$lookup
-  expect_equal(l$player_id[l$name_variant == "Mitrani Alex"], l$player_id[l$name_variant == "Alex"])
-  expect_equal(x2$lookup$recommended_name[l$name_variant == "Alex"], "Alex Mitrani")
-  expect_equal(l$player_id[l$name_variant == "Cris"], x1$lookup$player_id[x1$lookup$name_variant == "Cris"])
+  expect_equal(l$player_id[l$name_variant == "Valdes Pia"], l$player_id[l$name_variant == "Pia"])
+  expect_equal(x2$lookup$recommended_name[l$name_variant == "Pia"], "Pia Valdes")
+  expect_equal(l$player_id[l$name_variant == "Dani"], x1$lookup$player_id[x1$lookup$name_variant == "Dani"])
   # decision is carried over on rebuild
   x3 <- bpi(r, t, prior_lookup = x2$lookup, decisions = x2$decisions)
   expect_equal(x3$index$player_id, x2$index$player_id)
 })
 
 test_that("decisions sheet gives the player_id of each suggested match", {
-  x <- bpi(c("Alex", "Cris"), c("Mitrani Alex"))
+  x <- bpi(c("Pia", "Dani"), c("Valdes Pia"))
   d <- x$decisions
-  alex_id <- x$lookup$player_id[x$lookup$source == "ratings" & x$lookup$name_variant == "Alex"]
-  expect_equal(d$suggested_match_player_id[d$name_variant == "Mitrani Alex"], alex_id)
+  alex_id <- x$lookup$player_id[x$lookup$source == "ratings" & x$lookup$name_variant == "Pia"]
+  expect_equal(d$suggested_match_player_id[d$name_variant == "Valdes Pia"], alex_id)
   # using the suggested id as the decision merges the players
   d$merge_into <- d$suggested_match_player_id
-  x2 <- bpi(c("Alex", "Cris"), c("Mitrani Alex"), prior_lookup = x$lookup, decisions = d)
+  x2 <- bpi(c("Pia", "Dani"), c("Valdes Pia"), prior_lookup = x$lookup, decisions = d)
   expect_equal(nrow(x2$index), 2)
 })
 
 test_that("accented spelling is preferred for the recommended name", {
-  expect_equal(n_accents(c("Nicolas", "Nicolás")), c(0, 1))
-  x <- bpi("Alex", c("Varas Nicolas", "Varas Nicolás"))
-  expect_true("Nicolás Varas" %in% x$index$recommended_name)
+  expect_equal(n_accents(c("Tomas", "Tomás")), c(0, 1))
+  x <- bpi("Pia", c("Ibarra Tomas", "Ibarra Tomás"))
+  expect_true("Tomás Ibarra" %in% x$index$recommended_name)
 })
 
 test_that("players without a surname are flagged and listed in the renames template", {
-  x <- bpi(c("Alex", "Cris", "Cris"), c("Mitrani Alex"),
-                          decisions = data.frame(source = "tournament", name_variant = "Mitrani Alex", merge_into = "Alex"))
-  expect_equal(x$index$needs_surname[x$index$recommended_name == "Cris"], TRUE)
-  expect_equal(x$index$needs_surname[x$index$recommended_name == "Alex Mitrani"], FALSE)
-  expect_equal(x$renames$current_name, "Cris"); expect_true(is.na(x$renames$new_name))
+  x <- bpi(c("Pia", "Dani", "Dani"), c("Valdes Pia"),
+                          decisions = data.frame(source = "tournament", name_variant = "Valdes Pia", merge_into = "Pia"))
+  expect_equal(x$index$needs_surname[x$index$recommended_name == "Dani"], TRUE)
+  expect_equal(x$index$needs_surname[x$index$recommended_name == "Pia Valdes"], FALSE)
+  expect_equal(x$renames$current_name, "Dani"); expect_true(is.na(x$renames$new_name))
   # filling in new_name applies it and keeps the row on rebuild
-  ren <- data.frame(player_id = x$renames$player_id, new_name = "Cris Rojas")
-  x2 <- bpi(c("Alex", "Cris", "Cris"), c("Mitrani Alex"), prior_lookup = x$lookup,
-                           decisions = data.frame(source = "tournament", name_variant = "Mitrani Alex", merge_into = "Alex"),
+  ren <- data.frame(player_id = x$renames$player_id, new_name = "Dani Rojas")
+  x2 <- bpi(c("Pia", "Dani", "Dani"), c("Valdes Pia"), prior_lookup = x$lookup,
+                           decisions = data.frame(source = "tournament", name_variant = "Valdes Pia", merge_into = "Pia"),
                            renames = ren)
-  expect_true("Cris Rojas" %in% x2$index$recommended_name)
+  expect_true("Dani Rojas" %in% x2$index$recommended_name)
   expect_false(any(x2$index$needs_surname))
-  expect_equal(x2$renames$new_name, "Cris Rojas")
+  expect_equal(x2$renames$new_name, "Dani Rojas")
 })
 
 test_that("single-name players with fewer than 5 games are excluded from the index", {
@@ -102,17 +104,17 @@ test_that("a surname via renames brings an excluded player back, with a stable i
 })
 
 test_that("excluded players are not offered as suggested matches", {
-  x <- build_player_index(c("Alex", "Cris Rojas", rep("Cris Rojas", 5)), "Mitrani Alex", min_games = 5)
-  expect_equal(nrow(x$excluded), 1)   # "Alex" has 1 game
+  x <- build_player_index(c("Pia", "Dani Rojas", rep("Dani Rojas", 5)), "Valdes Pia", min_games = 5)
+  expect_equal(nrow(x$excluded), 1)   # "Pia" has 1 game
   expect_false(any(x$index$needs_review))
 })
 
 test_that("ids stay stable when ratings use the recommended names (after consolidation)", {
-  x1 <- build_player_index(c("Alex", "Cris"), "Mitrani Alex",
-                           decisions = data.frame(source = "tournament", name_variant = "Mitrani Alex", merge_into = "Alex"),
+  x1 <- build_player_index(c("Pia", "Dani"), "Valdes Pia",
+                           decisions = data.frame(source = "tournament", name_variant = "Valdes Pia", merge_into = "Pia"),
                            min_games = 0)
-  id_alex <- x1$index$player_id[x1$index$recommended_name == "Alex Mitrani"]
-  x2 <- build_player_index(c("Alex Mitrani", "Cris"), "Mitrani Alex", prior_lookup = x1$lookup, min_games = 0)
-  expect_equal(x2$index$player_id[x2$index$recommended_name == "Alex Mitrani"], id_alex)
+  id_alex <- x1$index$player_id[x1$index$recommended_name == "Pia Valdes"]
+  x2 <- build_player_index(c("Pia Valdes", "Dani"), "Valdes Pia", prior_lookup = x1$lookup, min_games = 0)
+  expect_equal(x2$index$player_id[x2$index$recommended_name == "Pia Valdes"], id_alex)
   expect_equal(nrow(x2$index), 2)
 })

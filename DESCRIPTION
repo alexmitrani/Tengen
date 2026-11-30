@@ -1,0 +1,45 @@
+Package: Tengen
+Title: Ratings del Club Tengen de Go
+Version: 0.3.0
+Authors@R: 
+    person("Alex", "Mitrani", email = "alexmitrani@users.noreply.github.com",
+           role = c("aut", "cre"))
+Description: Aplicación web que calcula con Glicko-2 los ratings de las
+    personas del Club Tengen de Go a partir de los resultados de sus partidas,
+    y funciones para incorporar los resultados de torneos de OpenGotha.
+License: AGPL-3
+URL: https://github.com/alexmitrani/Tengen
+BugReports: https://github.com/alexmitrani/Tengen/issues
+Encoding: UTF-8
+Language: es
+Depends:
+    R (>= 4.1.0)
+Imports:
+    bslib,
+    dplyr (>= 1.1.1),
+    DT,
+    ggplot2,
+    gsheet,
+    htmltools,
+    openxlsx,
+    PlayerRatings,
+    plotly,
+    readxl,
+    shiny,
+    stats,
+    stringdist,
+    stringi,
+    stringr,
+    thematic,
+    tibble,
+    tidyr,
+    utils
+Suggests:
+    knitr,
+    pkgload,
+    rmarkdown,
+    testthat (>= 3.0.0)
+VignetteBuilder: knitr
+Config/testthat/edition: 3
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.3

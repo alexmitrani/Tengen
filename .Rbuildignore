@@ -1,2 +1,16 @@
 ^LICENSE\.md$
 ^\.Renviron$
+^\.RData$
+^\.Rhistory$
+^\.Rproj\.user$
+^Tengen\.Rproj$
+^\.posit$
+^\.positai$
+^\.rscignore$
+^app\.R$
+^CLAUDE\.md$
+^notes$
+^data$
+^outputs$
+^config$
+^references\.bib$

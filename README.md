@@ -1,8 +1,28 @@
-# Tengen_app
+# Tengen
 
 [Aplicación web](https://clubtengen-tengen-app.share.connect.posit.cloud/) para presentar de una manera interactiva los datos de las partidas del [Club Tengen de Go](https://online-go.com/group/615).
 
-# Contenidos
+`Tengen` es un paquete de R que contiene esa aplicación y las funciones para agregar los resultados de los torneos a los datos de partidas.
+
+El trabajo está separado en dos repositorios:
+
+| Repositorio | Visibilidad | Contenido |
+|---|---|---|
+| `Tengen` (este) | público | el paquete: código, aplicación, pruebas y documentación. No tiene datos. |
+| `Tengen-Go` | privado | los datos (`data/`), los resultados (`outputs/`) y las correcciones de nombres (`config/`). Se trabaja en él usando el paquete. |
+
+# Instalación
+
+```r
+# install.packages("remotes")
+remotes::install_github("alexmitrani/Tengen", build_vignettes = TRUE)
+```
+
+Con `build_vignettes = TRUE` (necesita `knitr`, `rmarkdown` y pandoc) este documento queda disponible en `vignette("tengen", package = "Tengen")`. La ayuda de cada función está en `?run_app`, `?import_tournaments`, etc. Mientras se modifica el paquete, en vez de instalarlo se puede cargar desde el código con `devtools::load_all("ruta/a/Tengen")`.
+
+# La aplicación
+
+Con el paquete instalado y la variable `TENGEN_SHEET_URL` definida (ver [Configuración y publicación](#configuración-y-publicación)), la aplicación se ejecuta con `Tengen::run_app()`.
 
 ## Personas
 
@@ -80,11 +100,11 @@ Resumen de las partidas por persona, oponente, tamaño del tablero y handicap. M
 
 Se muestran los datos detallados de todas las partidas, en orden descendiente de fecha/hora - los casos más recientes arriba. Hay una fila por persona-partida, es decir dos filas por partida.
 
-Cada fila de la Google Sheet es una partida distinta, aunque dos filas tengan la misma fecha y hora (función `add_opponents()` en `app.R`).
+Cada fila de la Google Sheet es una partida distinta, aunque dos filas tengan la misma fecha y hora (función `add_opponents()`).
 
 Las filas con la misma persona jugando con negras y con blancas son errores de ingreso: la aplicación las quita de todos sus datos (rating, gráfico, resumen, partidas y cantidad de partidas del encabezado; función `remove_self_games()`). Siguen en la Google Sheet, donde se pueden corregir.
 
-En la columna de comentarios, si el comentario comienza con una dirección web (`http://` o `https://`), esa dirección se muestra como un enlace. Todo el resto del texto se muestra tal como se escribió: el código HTML no se interpreta (función `format_comment()` en `app.R`).
+En la columna de comentarios, si el comentario comienza con una dirección web (`http://` o `https://`), esa dirección se muestra como un enlace. Todo el resto del texto se muestra tal como se escribió: el código HTML no se interpreta (función `format_comment()`).
 
 # Configuración y publicación
 
@@ -94,14 +114,20 @@ La aplicación lee las partidas directamente de la Google Sheet cuando se inicia
 
 **El enlace es privado.** La Sheet contiene los correos de quienes registran resultados y cualquiera que tenga el enlace puede leerla. Este repositorio es público: **nunca** escribir el enlace en el código, la documentación, las pruebas ni en los issues.
 
-- **En el computador:** crear un archivo `.Renviron` en la carpeta del proyecto con la línea `TENGEN_SHEET_URL=<enlace>` y reiniciar la sesión de R. Git ignora este archivo.
+- **En el computador:** crear un archivo `.Renviron` en la carpeta desde la que se ejecuta la aplicación (p. ej. la del repositorio `Tengen`) con la línea `TENGEN_SHEET_URL=<enlace>` y reiniciar la sesión de R. Git ignora este archivo.
 - **En Posit Connect Cloud:** definir `TENGEN_SHEET_URL` como variable secreta en la configuración de la aplicación.
 
 La Sheet se comparte como «cualquier persona con el enlace: lector», porque la aplicación la lee sin iniciar sesión. Debe mantener las ocho columnas en el mismo orden (la segunda es `Email address`) en una hoja llamada `Form responses 1`.
 
+## Correcciones de nombres en la aplicación
+
+Si la Google Sheet todavía tiene alguna forma antigua de un nombre, la aplicación la reemplaza usando la variable de entorno opcional `TENGEN_NAME_FIXES`, con el formato `variante=nombre;variante=nombre`. Solo reemplaza nombres idénticos a la variante. Como contiene nombres de personas, se define en `.Renviron` o como variable secreta en Posit Connect Cloud, nunca en el repositorio. Después de consolidar los datos (ver más abajo) normalmente no hace falta.
+
 ## Publicación
 
-La aplicación se publica en Posit Connect Cloud desde el IDE. Los archivos `.Renviron` y `.RData`, `CLAUDE.md` y las carpetas `data/`, `notes/` y `outputs/` **no se deben publicar**. El archivo `.rscignore` los excluye cuando se publica con `rsconnect` (RStudio). Posit Publisher (Positron) no usa ese archivo: publica solo los archivos de la lista `files` en `.posit/publish/Tengen-G2OQ.toml`. La lista debe incluir todo lo que la aplicación necesita (hoy, `app.R` y `www/tengen.png`) y nada de lo anterior.
+La aplicación se publica en Posit Connect Cloud desde el IDE, usando el mismo contenido para que la dirección no cambie. El archivo `app.R` de la raíz existe solo para esto: carga el paquete desde el código publicado y llama a `run_app()`, así que no hace falta subir los cambios a GitHub ni instalar el paquete antes de publicar.
+
+Posit Publisher (Positron) publica solo los archivos de la lista `files` en `.posit/publish/Tengen-G2OQ.toml`. Debe incluir `app.R`, `DESCRIPTION`, `NAMESPACE`, `R/` e `inst/`. Si se publica con `rsconnect` (RStudio), el archivo `.rscignore` excluye lo que **no se debe publicar**: `.Renviron`, `.RData`, `CLAUDE.md`, `data/`, `notes/` y `outputs/`.
 
 ### Cómo cambiar el enlace de la Google Sheet
 
@@ -114,54 +140,82 @@ El enlace de una Google Sheet no se puede cambiar: se necesita un archivo nuevo.
 5. Solo entonces dejar la planilla anterior como **Restringida** y comprobar, sin iniciar sesión, que el enlace antiguo ya no funciona.
 6. Revisar que «cualquier persona con el enlace» no pueda editar ninguna de las dos planillas y que solo personas de confianza puedan editar el formulario.
 
-## Importar resultados de torneos
+# Trabajo con los datos
 
-Versión actual: 0.2.1 (`app_version` en `app.R`).
+Las funciones trabajan sobre una carpeta de datos (el repositorio privado `Tengen-Go`) con esta estructura:
 
-Los resultados de torneos (archivos de [OpenGotha](http://opengotha.info/) exportados a Excel) se agregan a los datos de partidas con scripts en R, que se ejecutan desde la carpeta del proyecto. Los scripts están en `scripts/` (no en `R/`, porque Shiny carga automáticamente todo lo que hay en `R/`) y las pruebas en `tests/testthat/`.
+```
+Tengen-Go/
+  config/name_fixes.csv     correcciones de nombres
+  data/                     archivos de entrada (solo lectura)
+  outputs/                  archivos que escriben las funciones
+```
 
-**Requisitos:** R con los paquetes `readxl`, `openxlsx`, `stringi`, `stringdist` y (para las pruebas) `testthat`.
+Su primer argumento, `root`, es la ruta de esa carpeta; por defecto es la carpeta de trabajo. La versión del paquete es la del archivo `DESCRIPTION` (`packageVersion("Tengen")`).
 
 ### Formato esperado del archivo de torneos
 
-Un libro de Excel con **una hoja por torneo**. En cada hoja: celda A1 = título del torneo; una fila de encabezado cuya primera celda es `Num` con las columnas `Name` y `R 1`, `R 2`, ...; una fila por jugador (`Name` = `APELLIDO NOMBRE`); y, debajo de la tabla, una celda que empieza con `OpenGotha` y **justo debajo de ella la fecha del torneo** (p. ej. `24/01/2026 18:32:00`). Si falta la fecha el script se detiene con un mensaje. Cada celda de resultado es `N+` (ganó contra el jugador N) o `N-` (perdió), con `/b0` o `/w0` opcional (jugó con negras o blancas; el número es el handicap). `0+`/`0-` (descanso, *bye*) se ignora. Si no se conoce el color se asume que quien ganó jugó con blancas. El tamaño del tablero se toma del nombre de la hoja o del título (`9x9`, `13x13`, `19x19`); si no aparece se asume 19 x 19.
+Un libro de Excel con **una hoja por torneo**. En cada hoja: celda A1 = título del torneo; una fila de encabezado cuya primera celda es `Num` con las columnas `Name` y `R 1`, `R 2`, ...; una fila por jugador (`Name` = `APELLIDO NOMBRE`); y, debajo de la tabla, una celda que empieza con `OpenGotha` y **justo debajo de ella la fecha del torneo** (p. ej. `24/01/2026 18:32:00`). Si falta la fecha, la función se detiene con un mensaje. Cada celda de resultado es `N+` (ganó contra el jugador N) o `N-` (perdió), con `/b0` o `/w0` opcional (jugó con negras o blancas; el número es el handicap). `0+`/`0-` (descanso, *bye*) se ignora. Si no se conoce el color se asume que quien ganó jugó con blancas. El tamaño del tablero se toma del nombre de la hoja o del título (`9x9`, `13x13`, `19x19`); si no aparece se asume 19 x 19.
+
+### Correcciones de nombres
+
+`config/name_fixes.csv` es un CSV en UTF-8 con las columnas `variant` (el nombre tal como aparece) y `canonical` (el nombre que corresponde), una fila por corrección. Es obligatorio: si no hay correcciones, debe tener solo el encabezado.
 
 ### Procedimiento
 
-1. Dejar los archivos en `data/`: `Club Tengen de Go - Registro de Partidas (Responses).xlsx` (copia de la Google Sheet) y el libro de torneos (nombre en las variables `tournaments_file` de ambos scripts).
-2. **Construir el índice de jugadores:** `Rscript scripts/build_player_index.R`. Crea/actualiza `outputs/player_index.xlsx` con las hojas:
+1. Dejar los archivos en `data/`: la copia en Excel de la Google Sheet y el libro de torneos. La copia de la planilla puede tener el nombre en inglés (`Club Tengen de Go - Registro de Partidas (Responses).xlsx`) o en español (`... (Respuestas).xlsx`). Si están las dos, la función se detiene: dejar solo la vigente o indicar cuál usar con `ratings_file`. El nombre del libro de torneos se indica con `tournaments_file` (por defecto `Torneos CMM 2026.xlsx`).
+2. **Construir el índice de jugadores:** `update_player_index()`. Crea/actualiza `outputs/player_index.xlsx` con las hojas:
    - `index`: un jugador por fila (solo jugadores incluidos, ver la regla de los dos nombres), con `player_id` estable (P001...), los nombres usados en las partidas (`ratings_names`), los nombres en los torneos (`tournament_names`), el `recommended_name` (formato NOMBRE APELLIDO), el estado (`ratings_only`, `tournament_only`, `linked`) `needs_review`, `needs_surname` y las cantidades de partidas (`n_games_ratings`, `n_games_tournament` = partidas de torneo que todavía no están en las partidas, `n_games_total`).
    - `excluded`: jugadores excluidos por la regla de los dos nombres (ver abajo), con su `player_id` y cantidad de partidas.
-   - `decisions`: jugadores de torneos que podrían ser alguien ya existente, con `suggested_matches` y `suggested_match_player_id` (los `player_id` de los jugadores sugeridos, separados por `;`). **Si son la misma persona, copiar ese `player_id` (o escribir el nombre) del otro jugador en `merge_into`** y volver a ejecutar el script. Si no se escribe nada, se mantienen como personas distintas.
-   - `renames`: para cambiar el nombre recomendado de un jugador (por ejemplo, agregar el apellido o las tildes), escribir `new_name` en formato NOMBRE APELLIDO en la fila del jugador y volver a ejecutar el script. El script agrega automáticamente una fila vacía para cada jugador cuyo nombre recomendado tiene una sola palabra (columna `needs_surname` de `index`), ordenados por cantidad de partidas (`n_games_total`); las filas se conservan al volver a ejecutar. Un cambio de nombre **no une** jugadores.
-   - **Dos filas para la misma persona:** si el mismo jugador aparece con dos `player_id`, agregar una fila en `decisions` con `source` (`ratings` o `tournament`, según dónde aparece el nombre), `name_variant` (uno de sus nombres) y en `merge_into` el `player_id` del otro. Se conserva el `player_id` menor. Orden recomendado: primero unir duplicados (`decisions`), después poner apellidos (`renames`), después ejecutar `merge_ratings.R`. `merge_ratings.R` advierte si hay nombres recomendados sin apellido o dos `player_id` con el mismo nombre.
-   - `lookup`: tabla nombre → `player_id` (con la columna `excluded`) que usa el segundo script (no editar).
-3. **Regla de fusión:** solo se unen automáticamente nombres idénticos salvo tildes/mayúsculas/espacios (Alvaro = Álvaro) y las correcciones codificadas (Anibal/Aníbal, Nicolás/Nico, Panchito/Francisco). Nombres parecidos (p. ej. Cris y Cristian Villacura) **no** se unen sin una decisión explícita. Los nombres de los torneos se convierten a NOMBRE APELLIDO tomando la primera palabra como apellido (revisar apellidos compuestos en `renames`, p. ej. "San Martin Rodrigo").
-4. **Agregar los torneos:** `Rscript scripts/merge_ratings.R`. Si quedan jugadores de torneos con coincidencias posibles sin resolver, el script se detiene y los lista (con `--allow-unresolved` se tratan como personas distintas). El script:
+   - `decisions`: jugadores de torneos que podrían ser alguien ya existente, con `suggested_matches` y `suggested_match_player_id` (los `player_id` de los jugadores sugeridos, separados por `;`). **Si son la misma persona, copiar ese `player_id` (o escribir el nombre) del otro jugador en `merge_into`** y volver a ejecutar la función. Si no se escribe nada, se mantienen como personas distintas.
+   - `renames`: para cambiar el nombre recomendado de un jugador (por ejemplo, agregar el apellido o las tildes), escribir `new_name` en formato NOMBRE APELLIDO en la fila del jugador y volver a ejecutar la función. Se agrega automáticamente una fila vacía para cada jugador cuyo nombre recomendado tiene una sola palabra (columna `needs_surname` de `index`), ordenados por cantidad de partidas (`n_games_total`); las filas se conservan al volver a ejecutar. Un cambio de nombre **no une** jugadores.
+   - **Dos filas para la misma persona:** si el mismo jugador aparece con dos `player_id`, agregar una fila en `decisions` con `source` (`ratings` o `tournament`, según dónde aparece el nombre), `name_variant` (uno de sus nombres) y en `merge_into` el `player_id` del otro. Se conserva el `player_id` menor. Orden recomendado: primero unir duplicados (`decisions`), después poner apellidos (`renames`), después ejecutar `import_tournaments()`, que advierte si hay nombres recomendados sin apellido o dos `player_id` con el mismo nombre.
+   - `lookup`: tabla nombre → `player_id` (con la columna `excluded`) que usa `import_tournaments()` (no editar).
+3. **Regla de fusión:** solo se unen automáticamente nombres idénticos salvo tildes/mayúsculas/espacios (Ines = Inés) y las correcciones de `config/name_fixes.csv`. Nombres parecidos (p. ej. Dani y Daniel Quiroga) **no** se unen sin una decisión explícita. Los nombres de los torneos se convierten a NOMBRE APELLIDO tomando la primera palabra como apellido (revisar apellidos compuestos en `renames`, p. ej. "Del Valle Ana").
+4. **Agregar los torneos:** `import_tournaments()`. Si quedan jugadores de torneos con coincidencias posibles sin resolver, se detiene y los lista (con `allow_unresolved = TRUE` se tratan como personas distintas). La función:
    - reemplaza los nombres de las partidas por el nombre recomendado;
    - detecta duplicados: una partida de torneo ya registrada (mismo par de personas y mismo ganador, con el comentario `Torneo <título> R<n>` o en el mismo día) no se agrega;
    - registra como `conflict` (y no agrega) las partidas del mismo torneo con distinto ganador;
    - agrega las partidas nuevas con fecha del torneo, hora desde las 12:00:00 (única para cada partida) y comentario `Torneo <título> R<n>`.
-5. **Resultados** en `outputs/`: `Club Tengen de Go - Registro de Partidas (Responses).xlsx` (misma hoja y columnas que la Google Sheet; reemplazar los datos de la Google Sheet con este contenido) y `tournament_import_report.csv` (estado de cada partida de torneo: `new`, `duplicate`, `conflict`). Revisar el reporte antes de reemplazar los datos.
-6. Para un torneo futuro: agregar su hoja al libro de torneos y repetir los pasos 2 a 5. Los `player_id` y las decisiones anteriores se conservan. Si después de reemplazar la Google Sheet se vuelve a ejecutar, no se agregan partidas duplicadas.
+5. **Resultados** en `outputs/`: `Club Tengen de Go - Registro de Partidas (Responses).xlsx` (misma hoja y columnas que la Google Sheet; reemplazar los datos de la Google Sheet con este contenido) y `tournament_import_report.csv` (estado de cada partida de torneo: `new`, `duplicate`, `conflict`, `excluded`). Revisar el reporte antes de reemplazar los datos. El archivo de salida tiene siempre ese nombre.
+6. Para un torneo futuro: agregar su hoja al libro de torneos y repetir los pasos 1 a 5. Los `player_id` y las decisiones anteriores se conservan. Si después de reemplazar la Google Sheet se vuelve a ejecutar, no se agregan partidas duplicadas.
+
+Ejemplo, con la carpeta de trabajo en `Tengen-Go`:
+
+```r
+library(Tengen)
+update_player_index()
+# revisar outputs/player_index.xlsx; repetir hasta que no queden pendientes
+import_tournaments()
+```
+
+### Personas nuevas
+
+No hay un formulario aparte: las personas nuevas se registran con sus partidas en el formulario habitual.
+
+1. Al registrar la partida, escribir **nombre y apellido**. Texto sugerido para la ayuda de las preguntas de nombres en el formulario: «Escribe nombre y apellido (p. ej. Ana Pérez). Si la persona ya está en la aplicación, escríbelo igual que ahí.»
+2. De vez en cuando, descargar la planilla a `data/` y ejecutar `report_new_players()`. No escribe ningún archivo; muestra los nombres que no están en el índice (`not_in_index`, con `same_as` si se unirán solos con un jugador existente), los que no tienen apellido (`one_word`) y los excluidos (`excluded`).
+3. Para formalizarlos, ejecutar `update_player_index()` y usar las hojas `decisions` (unir con una persona existente) y `renames` (agregar el apellido).
 
 ### Regla de los dos nombres (jugadores excluidos)
 
-Todas las personas del índice y de los datos de rating deben tener **al menos dos nombres** (nombre y apellido). Un jugador cuyo nombre recomendado tiene una sola palabra y que tiene **menos de 5 partidas** (`MIN_GAMES_ONE_NAME` en `scripts/tengen_players.R`; cuenta las partidas de las hojas de partidas más las partidas de torneo nuevas) se **excluye**:
+Todas las personas del índice y de los datos de rating deben tener **al menos dos nombres** (nombre y apellido). Un jugador cuyo nombre recomendado tiene una sola palabra y que tiene **menos de 5 partidas** (cuenta las partidas de la planilla más las partidas de torneo nuevas) se **excluye**:
 
-- `build_player_index.R` lo saca de la hoja `index` y lo lista en la hoja `excluded`; en `lookup` queda con `excluded = TRUE` para que su `player_id` no cambie.
-- `merge_ratings.R` quita de los datos de salida **todas las partidas en que participe** (históricas y de torneo; ambos jugadores tienen que estar en el sistema). Las filas históricas se guardan, con sus nombres originales, en `outputs/excluded_games.xlsx` (mismo formato que la hoja de partidas); las partidas de torneo excluidas aparecen con estado `excluded` en `tournament_import_report.csv`.
-- La regla se evalúa en cada ejecución. **Para recuperar a un jugador**: agregar su apellido en `renames` (fila con su `player_id`, que figura en la hoja `excluded`; si no hay fila, agregarla a mano) y volver a ejecutar los dos scripts; o esperar a que llegue a 5 partidas. Sus partidas vuelven a los datos porque ambos scripts leen también `excluded_games.xlsx` además de la hoja de partidas (si ambas tienen una fila con el mismo `Timestamp`, vale la de la hoja).
+- `update_player_index()` lo saca de la hoja `index` y lo lista en la hoja `excluded`; en `lookup` queda con `excluded = TRUE` para que su `player_id` no cambie.
+- `import_tournaments()` quita de los datos de salida **todas las partidas en que participe** (históricas y de torneo; ambos jugadores tienen que estar en el sistema). Las filas históricas se guardan, con sus nombres originales, en `outputs/excluded_games.xlsx` (mismo formato que la hoja de partidas); las partidas de torneo excluidas aparecen con estado `excluded` en `tournament_import_report.csv`.
+- La regla se evalúa en cada ejecución. **Para recuperar a un jugador**: agregar su apellido en `renames` (fila con su `player_id`, que figura en la hoja `excluded`; si no hay fila, agregarla a mano) y volver a ejecutar las dos funciones; o esperar a que llegue a 5 partidas. Sus partidas vuelven a los datos porque ambas funciones leen también `excluded_games.xlsx` además de la planilla (si ambas tienen una fila con el mismo `Timestamp`, vale la de la planilla).
 - Los jugadores con una sola palabra pero 5 o más partidas permanecen (con aviso `needs_surname`): ponerles apellido en `renames`.
+
+La regla se aplica a los datos consolidados, no directamente en la aplicación.
 
 ### Flujo de trabajo y consolidación de los datos
 
 1. Descargar la Google Sheet a `data/` (copia de solo lectura). **Antes de subir nada**, guardar una copia con fecha (p. ej. `... 20261124 pre-consolidacion.xlsx`) y, en Google Sheets, nombrar la versión actual en *Archivo > Historial de versiones* ("pre-consolidación").
-2. `Rscript scripts/build_player_index.R`; revisar `decisions`, `renames` y `excluded`; repetir hasta que no queden pendientes (primero unir duplicados, después poner apellidos).
-3. `Rscript scripts/merge_ratings.R`; revisar `tournament_import_report.csv` y `consolidation_log.csv` (una línea por ejecución: filas de entrada, de salida, excluidas y agregadas).
-4. Reemplazar los datos de la Google Sheet con `outputs/Club Tengen de Go - Registro de Partidas (Responses).xlsx`. Desde ese momento la Sheet es la fuente primaria: ya contiene los nombres recomendados y las partidas de torneo. Los nuevos torneos se agregan con los mismos scripts: los ya incorporados se detectan como `duplicate`, y los `player_id` se mantienen porque el índice reconoce también los nombres recomendados.
+2. `update_player_index()`; revisar `decisions`, `renames` y `excluded`; repetir hasta que no queden pendientes (primero unir duplicados, después poner apellidos).
+3. `import_tournaments()`; revisar `tournament_import_report.csv` y `consolidation_log.csv` (una línea por ejecución: filas de entrada, de salida, excluidas y agregadas).
+4. Reemplazar los datos de la Google Sheet con `outputs/Club Tengen de Go - Registro de Partidas (Responses).xlsx`. Desde ese momento la Sheet es la fuente primaria: ya contiene los nombres recomendados y las partidas de torneo. Los nuevos torneos se agregan con las mismas funciones: los ya incorporados se detectan como `duplicate`, y los `player_id` se mantienen porque el índice reconoce también los nombres recomendados.
 5. **Cómo evitar que se pisen datos viejos:**
-   - `merge_ratings.R` **se detiene sin escribir nada** si el archivo de salida anterior tiene filas (que no sean de torneos) que no están en los datos de entrada, por ejemplo si se descargó por error una versión vieja de la Sheet. `--force` lo omite.
+   - `import_tournaments()` **se detiene sin escribir nada** si el archivo de salida anterior tiene filas (que no sean de torneos) que no están en los datos de entrada, por ejemplo si se descargó por error una versión vieja de la Sheet. `force = TRUE` lo omite.
    - No subir nunca a la Sheet una descarga vieja ni el contenido de una carpeta `outputs/` antigua.
    - **No borrar** `outputs/player_index.xlsx` (ids, decisiones y cambios de nombre) ni `outputs/excluded_games.xlsx` (únicas copias, fuera de la Sheet, de las partidas excluidas). Conviene guardarlos junto con la copia previa a la consolidación.
 
@@ -169,12 +223,21 @@ Todas las personas del índice y de los datos de rating deben tener **al menos d
 
 - *tournament date not found*: la hoja no tiene la fecha bajo la celda `OpenGotha`.
 - *Unrecognised result cell*: hay una celda con un formato no previsto (p. ej. empate `=`, no soportado).
-- *Tournament names missing from the player index*: ejecutar de nuevo `scripts/build_player_index.R`.
+- *Tournament names missing from the player index*: ejecutar de nuevo `update_player_index()`.
+- *No se encontró el archivo de correcciones de nombres*: revisar el argumento `root` y que exista `config/name_fixes.csv`.
 - Advertencias de «inconsistent results» o «no reciprocal cell»: los resultados de los dos jugadores no coinciden; revisar la hoja.
 
-### Pruebas
+# Desarrollo
 
-`Rscript -e 'testthat::test_dir("tests/testthat")'`
+El código está en `R/` (documentado con roxygen2), los archivos estáticos de la aplicación en `inst/app/` y las pruebas en `tests/testthat/`. Las pruebas usan solo datos inventados. En la carpeta del repositorio:
+
+```r
+devtools::document()   # actualiza man/ y NAMESPACE
+devtools::test()
+devtools::check()
+```
+
+La versión se cambia solo en `DESCRIPTION`; los cambios se anotan en `NEWS.md`. **No incluir en este repositorio** datos, nombres de personas del club ni el enlace a la Google Sheet.
 
 # Referencias
 

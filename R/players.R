@@ -1,41 +1,50 @@
-# Player index functions.
-# See README.md, section "Importar resultados de torneos" for how to use them.
-#
-# NOTE: these files live in ./scripts (not ./R) on purpose: Shiny automatically
-# sources every file in ./R when the app starts.
-#
-# Merging rule (conservative): players are only merged automatically when there
-# is strong evidence:
-#   (a) the names are identical after removing accents/case/extra spaces,
-#   (b) a coded fix applies (NAME_FIXES, taken from the fixes in app.R), or
-#   (c) the user wrote the merge in the "decisions" sheet of player_index.xlsx.
-# Similar-looking names (e.g. "Cris" / "Cristian Villacura") are NEVER merged
-# automatically; at most they are offered as suggestions.
+# Indice de jugadores.
 
-# Coded name fixes, as normalised keys. Same fixes as in app.R
-# (Anibal -> Aníbal, Nicolás -> Nico, Panchito -> Francisco).
-NAME_FIXES <- c(nicolas = "nico", panchito = "francisco")
-
-# Everyone in the index and the ratings must have at least two names (name and
-# surname). A player whose recommended name is a single word is removed from the
-# index and the ratings output unless they have at least this many games
-# (ratings games + new tournament games). Giving the player a surname (sheet
-# 'renames') or reaching this many games brings them back on the next run.
+#' Cantidad minima de partidas para un jugador con un solo nombre
+#'
+#' Todas las personas del índice y de los datos de rating deben tener al menos dos
+#' nombres (nombre y apellido). Un jugador cuyo nombre recomendado es una sola
+#' palabra se excluye si tiene menos partidas que este número (partidas de la
+#' planilla más partidas de torneo nuevas). Vuelve a incluirse cuando se le agrega
+#' un apellido (hoja `renames`) o alcanza esta cantidad.
+#' @keywords internal
 MIN_GAMES_ONE_NAME <- 5
 
+#' Normalizar un nombre
+#'
+#' Quita tildes, pasa a minúsculas y elimina espacios sobrantes.
+#'
+#' @param x vector de nombres.
+#' @return vector de caracteres normalizado.
+#' @keywords internal
 normalize_name <- function(x) {
   x <- stringi::stri_trans_general(as.character(x), "Latin-ASCII")
   x <- tolower(trimws(x))
   gsub("\\s+", " ", x)
 }
 
-name_key <- function(x) {
+#' Clave para reconocer un mismo nombre
+#'
+#' @inheritParams normalize_name
+#' @param name_fixes vector de caracteres con nombres: correcciones normalizadas,
+#'   como las que entrega [normalize_name_fixes()].
+#' @return la clave de cada nombre; dos nombres con la misma clave se consideran la
+#'   misma persona.
+#' @keywords internal
+name_key <- function(x, name_fixes = character()) {
   k <- normalize_name(x)
-  fixed <- NAME_FIXES[k]
+  fixed <- name_fixes[k]
   unname(ifelse(is.na(fixed), k, fixed))
 }
 
-# "SURNAME FIRSTNAME(S)" -> "Firstname Surname". The first word is the surname.
+#' Convertir un nombre de torneo a nombre y apellido
+#'
+#' OpenGotha escribe `APELLIDO NOMBRE`. Se considera que la primera palabra es el
+#' apellido.
+#'
+#' @param x vector de nombres en formato de torneo.
+#' @return vector en formato `Nombre Apellido`.
+#' @keywords internal
 tournament_to_firstname_surname <- function(x) {
   vapply(strsplit(trimws(x), "\\s+"), function(tok) {
     tok <- stringi::stri_trans_totitle(tok)
@@ -43,17 +52,39 @@ tournament_to_firstname_surname <- function(x) {
   }, character(1))
 }
 
+#' Contar las letras con tilde
+#'
+#' @inheritParams normalize_name
+#' @return la cantidad de caracteres con tilde u otro signo en cada nombre.
+#' @keywords internal
 n_accents <- function(x) {
   ascii <- stringi::stri_trans_general(x, "Latin-ASCII")
   mapply(function(a, b) sum(strsplit(a, "")[[1]] != strsplit(b, "")[[1]]), x, ascii, USE.NAMES = FALSE)
 }
 
+#' Crear identificadores de jugador nuevos
+#'
+#' @param n cantidad de identificadores que se necesitan.
+#' @param existing identificadores ya usados (`P001`, `P002`, ...).
+#' @return vector con `n` identificadores consecutivos.
+#' @keywords internal
 next_ids <- function(n, existing) {
   nums <- suppressWarnings(as.integer(sub("^P", "", existing)))
   start <- if (all(is.na(nums))) 0L else max(nums, na.rm = TRUE)
   sprintf("P%03d", start + seq_len(n))
 }
 
+#' Sugerir posibles coincidencias para un jugador de torneo
+#'
+#' Las sugerencias nunca se aplican solas: la persona usuaria decide en la hoja
+#' `decisions`.
+#'
+#' @param i fila del jugador en `groups`.
+#' @param groups data frame con una fila por jugador.
+#' @param ids si es `TRUE`, devuelve identificadores en vez de nombres.
+#' @return una cadena con las sugerencias separadas por `;` (vacía si no hay).
+#' @keywords internal
+#' @name suggest_for
 .suggest_for <- function(i, groups, ids = FALSE) {
   g <- groups[i, ]
   if (g$has_ratings || !g$has_tournament) return("")
@@ -73,21 +104,31 @@ next_ids <- function(n, existing) {
   paste(unique(out), collapse = "; ")
 }
 
-# Build the player index.
-#  ratings_names:    character vector with one element per use of a name in the
-#                    ratings data (so frequencies can be counted)
-#  tournament_names: distinct names as they appear in the tournament sheets
-#  prior_lookup:     previous lookup (source, name_variant, player_id) to keep ids stable
-#  decisions:        previous decisions sheet (source, name_variant, merge_into, ...)
-#  renames:          previous rename sheet (player_id, new_name)
-#  tournament_games: tournament names, one element per use in a tournament game that is
-#                    not already in the ratings data (counted towards n_games_total)
-#  min_games:        single-name players with fewer games than this are excluded
-#                    (removed from `index`, listed in `excluded`; kept in `lookup`
-#                    with excluded = TRUE so that player ids stay stable)
+#' Construir el índice de jugadores
+#'
+#' Solo se unen automáticamente los nombres idénticos salvo tildes, mayúsculas y
+#' espacios, las correcciones de `name_fixes` y las uniones que la persona usuaria
+#' escribe en la hoja `decisions`. Los nombres parecidos nunca se unen solos.
+#'
+#' @param ratings_names nombres de las partidas, uno por cada uso (para poder
+#'   contarlos).
+#' @param tournament_names nombres distintos de las hojas de torneos.
+#' @param prior_lookup tabla `lookup` anterior, para mantener los identificadores.
+#' @param decisions hoja `decisions` anterior.
+#' @param renames hoja `renames` anterior.
+#' @param tournament_games nombres de las partidas de torneo que todavía no están en
+#'   las partidas, uno por cada uso.
+#' @param min_games los jugadores con un solo nombre y menos partidas que este
+#'   número se excluyen. Quedan en `lookup` con `excluded = TRUE` para que su
+#'   identificador no cambie.
+#' @inheritParams name_key
+#' @return una lista con los data frames `index`, `lookup`, `decisions`, `renames`
+#'   y `excluded`.
+#' @keywords internal
 build_player_index <- function(ratings_names, tournament_names,
                                prior_lookup = NULL, decisions = NULL, renames = NULL,
-                               tournament_games = NULL, min_games = MIN_GAMES_ONE_NAME) {
+                               tournament_games = NULL, min_games = MIN_GAMES_ONE_NAME,
+                               name_fixes = character()) {
   ratings_names <- trimws(ratings_names[!is.na(ratings_names)])
   counts <- table(ratings_names)
   r_vars <- data.frame(source = "ratings", name_variant = names(counts),
@@ -100,9 +141,9 @@ build_player_index <- function(ratings_names, tournament_names,
                        stringsAsFactors = FALSE)
   t_vars$full <- tournament_to_firstname_surname(t_names)
   vars <- rbind(r_vars, t_vars)
-  vars$gkey <- name_key(vars$full)
+  vars$gkey <- name_key(vars$full, name_fixes)
 
-  # (c) decisions written by the user
+  # decisions written by the user
   if (!is.null(decisions) && nrow(decisions) > 0) {
     dec <- decisions[!is.na(decisions$merge_into) & trimws(decisions$merge_into) != "", , drop = FALSE]
     for (k in seq_len(nrow(dec))) {
@@ -116,10 +157,10 @@ build_player_index <- function(ratings_names, tournament_names,
         if (length(hit) && !all(is.na(hit))) to <- hit[!is.na(hit)][1]
       }
       if (is.na(to)) {
-        tk <- name_key(target)
+        tk <- name_key(target, name_fixes)
         if (tk %in% vars$gkey) to <- tk
         else {
-          tk2 <- name_key(tournament_to_firstname_surname(target))
+          tk2 <- name_key(tournament_to_firstname_surname(target), name_fixes)
           if (tk2 %in% vars$gkey) to <- tk2
         }
       }
@@ -164,7 +205,7 @@ build_player_index <- function(ratings_names, tournament_names,
       tv <- tv[order(-n_accents(tv$full), tv$full), ]
       return(tv$full[1])
     }
-    is_fix <- normalize_name(v$name_variant) %in% names(NAME_FIXES)
+    is_fix <- normalize_name(v$name_variant) %in% names(name_fixes)
     v <- v[order(is_fix, -v$n, -n_accents(v$name_variant)), ]
     v$name_variant[1]
   }, character(1))
@@ -247,8 +288,15 @@ build_player_index <- function(ratings_names, tournament_names,
   list(index = index, lookup = lookup, decisions = new_dec, renames = renames, excluded = excluded)
 }
 
-# Map names to recommended names. Unknown names are returned unchanged and
-# reported in attr(, "unknown").
+#' Traducir nombres usando el índice de jugadores
+#'
+#' @param x vector de nombres.
+#' @param source `"ratings"` o `"tournament"`.
+#' @param lookup tabla `lookup` del índice.
+#' @param what columna de `lookup` que se quiere obtener.
+#' @return los valores traducidos. Los nombres desconocidos quedan en el atributo
+#'   `unknown`.
+#' @keywords internal
 resolve_names <- function(x, source, lookup, what = "recommended_name") {
   l <- lookup[lookup$source == source, ]
   i <- match(trimws(x), l$name_variant)
