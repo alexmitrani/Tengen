@@ -10,8 +10,8 @@ id = "01a05a01-9c74-56e2-7a91-d98518d03895"
 dashboard_url = "https://connect.posit.cloud/clubtengen/content/01a05a01-9c74-56e2-7a91-d98518d03895"
 direct_url = "https://01a05a01-9c74-56e2-7a91-d98518d03895.share.connect.posit.cloud"
 logs_url = "https://connect.posit.cloud/clubtengen/content/01a05a01-9c74-56e2-7a91-d98518d03895/history"
-deployed_at = "2026-11-30T03:55:01.754Z"
-bundle_id = "01a22a97-438f-2e44-91d6-da8fa8c57fb3"
+deployed_at = "2026-11-30T04:14:58.386Z"
+bundle_id = "01a22aa9-b565-2a4b-672e-1f56069da5b0"
 files = [
     ".posit/publish/deployments/deployment-DORE.toml",
     "DESCRIPTION",
