@@ -97,7 +97,7 @@ La Sheet se comparte como «cualquier persona con el enlace: lector», porque la
 
 ## Publicación
 
-La aplicación se publica en Posit Connect Cloud desde el IDE. Los archivos `.Renviron` y `.RData`, `CLAUDE.md` y las carpetas `data/`, `notes/` y `outputs/` **no se deben publicar**. El archivo `.rscignore` los excluye cuando se publica con `rsconnect` (RStudio). Otras herramientas, como Posit Publisher en Positron, no usan ese archivo: revisar la lista de archivos antes de publicar.
+La aplicación se publica en Posit Connect Cloud desde el IDE. Los archivos `.Renviron` y `.RData`, `CLAUDE.md` y las carpetas `data/`, `notes/` y `outputs/` **no se deben publicar**. El archivo `.rscignore` los excluye cuando se publica con `rsconnect` (RStudio). Posit Publisher (Positron) no usa ese archivo: publica solo los archivos de la lista `files` en `.posit/publish/Tengen-G2OQ.toml`. La lista debe incluir todo lo que la aplicación necesita (hoy, `app.R` y `www/tengen.png`) y nada de lo anterior.
 
 ### Cómo cambiar el enlace de la Google Sheet
 
