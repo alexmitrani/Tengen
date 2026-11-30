@@ -13,7 +13,7 @@ library(ggplot2)
 library(plotly)
 library(PlayerRatings)
 
-app_version <- "0.2.0"  # versión de la aplicación y de los scripts de importación (ver README.md)
+app_version <- "0.2.1"  # versión de la aplicación y de los scripts de importación (ver README.md)
 
 # theme -------------------------------------------------------------------
 
@@ -51,9 +51,44 @@ personas_max_ratings_grafico <- 10
 minimo_partidos <- 10
 
 
+# funciones ---------------------------------------------------------------
+
+#' Preparar los comentarios para mostrarlos como HTML
+#'
+#' Los comentarios los escribe cualquier persona en el formulario, así que todo
+#' el texto se escapa. Si el comentario comienza con una dirección web
+#' (\code{http://} o \code{https://}), esa dirección se convierte en un enlace y
+#' el texto que sigue se muestra como texto normal.
+#'
+#' @param x vector de comentarios.
+#' @return vector de caracteres con HTML seguro; los valores faltantes se
+#'   mantienen como \code{NA}.
+format_comment <- function(x) {
+  x <- as.character(x)
+  escapar <- function(s) as.character(htmltools::htmlEscape(s, attribute = TRUE))
+  vapply(x, function(comentario) {
+    if (is.na(comentario)) return(NA_character_)
+    enlace <- regmatches(comentario, regexpr("^https?://[^[:space:]]+", comentario, ignore.case = TRUE))
+    if (length(enlace) == 0) return(escapar(comentario))
+    resto <- substring(comentario, nchar(enlace) + 1)
+    paste0("<a href='", escapar(enlace), "' target='_blank' rel='noopener noreferrer'>",
+           escapar(enlace), "</a>", escapar(resto))
+  }, character(1), USE.NAMES = FALSE)
+}
+
+
 # data processing ---------------------------------------------------------
 
-  mydf <- gsheet2tbl('docs.google.com/spreadsheets/d/1WSHIHtk_oKzA5kruweD_3g3OH7DseTsgTLhEFTHsvFQ')
+  # el enlace a la Google Sheet es privado: se lee de una variable de entorno y
+  # no se debe escribir en el repositorio (ver README.md)
+  sheet_url <- Sys.getenv("TENGEN_SHEET_URL")
+
+  if (!nzchar(sheet_url)) {
+    stop("Falta la variable de entorno TENGEN_SHEET_URL con el enlace a la Google Sheet (ver README.md).",
+         call. = FALSE)
+  }
+
+  mydf <- gsheet2tbl(sheet_url)
 
   colnames(mydf)[1]="fecha_hora"
   colnames(mydf)[3]="persona.1"
@@ -107,7 +142,7 @@ minimo_partidos <- 10
   # prepare final games data
 
   mydf <- mydf %>%
-    mutate(comentario = ifelse(substr(comentario, 1, 4)=="http", paste0("<a href='",  comentario, "' target='_blank'>", comentario, "</a>"), comentario))
+    mutate(comentario = format_comment(comentario))
 
   mydf <- mydf %>%
     select(fecha_hora, tablero, handicap, persona, color, oponente, victoria, comentario)
@@ -429,7 +464,12 @@ server <- function(input, output, session) {
     ymin <- floor(min(history_data()$rango))
     ymax <- ceiling(max(history_data()$rango))
 
-    p <- ggplot(history_data(), aes(x = fecha, y = rango, color = persona)) +
+    # plotly interpreta algunas etiquetas HTML (p. ej. enlaces) en la leyenda y en
+    # el texto emergente, así que los nombres se escapan
+    datos_grafico <- history_data() %>%
+      mutate(persona = as.character(htmltools::htmlEscape(persona)))
+
+    p <- ggplot(datos_grafico, aes(x = fecha, y = rango, color = persona)) +
       geom_line() +
       xlab("fecha") +
       ylab("rango") +
@@ -527,15 +567,18 @@ server <- function(input, output, session) {
 
   })
 
-  output$games_data_table <- DT::renderDataTable(DT::datatable({
+  output$games_data_table <- DT::renderDataTable({
 
     data <- games_data() %>%
       arrange(desc(fecha_hora))
 
-    data
+    # solo la columna comentario (ya escapada por format_comment) se muestra como
+    # HTML. Se suma 1 porque DT cuenta los nombres de fila como la primera columna.
+    columna_html <- match("comentario", names(data)) + 1
 
-  }, escape = c(-9),
-  style = "bootstrap"))
+    DT::datatable(data, escape = -columna_html, style = "bootstrap")
+
+  })
 
   # end of server -----------------------------------------------------------
 

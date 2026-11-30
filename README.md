@@ -1,6 +1,6 @@
 # Tengen_app
 
-[Aplicación web](https://clubtengen.shinyapps.io/tengen_app/) para presentar de una manera interactiva los datos de las partidas del [Club Tengen de Go](https://online-go.com/group/615).
+[Aplicación web](https://clubtengen-tengen-app.share.connect.posit.cloud/) para presentar de una manera interactiva los datos de las partidas del [Club Tengen de Go](https://online-go.com/group/615).
 
 # Contenidos
 
@@ -80,9 +80,39 @@ Resumen de las partidas por persona, oponente, tamaño del tablero y handicap. M
 
 Se muestran los datos detallados de todas las partidas, en orden descendiente de fecha/hora - los casos más recientes arriba. Hay una fila por persona-partida, es decir dos filas por partida.
 
+En la columna de comentarios, si el comentario comienza con una dirección web (`http://` o `https://`), esa dirección se muestra como un enlace. Todo el resto del texto se muestra tal como se escribió: el código HTML no se interpreta (función `format_comment()` en `app.R`).
+
+# Configuración y publicación
+
+## Enlace a la Google Sheet
+
+La aplicación lee las partidas directamente de la Google Sheet cuando se inicia, así que los resultados nuevos se reflejan sin pasos manuales. El enlace se lee de la variable de entorno `TENGEN_SHEET_URL`. Si la variable falta, la aplicación se detiene con un mensaje.
+
+**El enlace es privado.** La Sheet contiene los correos de quienes registran resultados y cualquiera que tenga el enlace puede leerla. Este repositorio es público: **nunca** escribir el enlace en el código, la documentación, las pruebas ni en los issues.
+
+- **En el computador:** crear un archivo `.Renviron` en la carpeta del proyecto con la línea `TENGEN_SHEET_URL=<enlace>` y reiniciar la sesión de R. Git ignora este archivo.
+- **En Posit Connect Cloud:** definir `TENGEN_SHEET_URL` como variable secreta en la configuración de la aplicación.
+
+La Sheet se comparte como «cualquier persona con el enlace: lector», porque la aplicación la lee sin iniciar sesión. Debe mantener las ocho columnas en el mismo orden (la segunda es `Email address`) en una hoja llamada `Form responses 1`.
+
+## Publicación
+
+La aplicación se publica en Posit Connect Cloud desde el IDE. Los archivos `.Renviron` y `.RData`, `CLAUDE.md` y las carpetas `data/`, `notes/` y `outputs/` **no se deben publicar**. El archivo `.rscignore` los excluye cuando se publica con `rsconnect` (RStudio). Otras herramientas, como Posit Publisher en Positron, no usan ese archivo: revisar la lista de archivos antes de publicar.
+
+### Cómo cambiar el enlace de la Google Sheet
+
+El enlace de una Google Sheet no se puede cambiar: se necesita un archivo nuevo.
+
+1. En el mismo Google Form, cambiar el destino de las respuestas a una planilla nueva. Mantener activada la recolección de correos.
+2. Copiar a la planilla nueva **todos los datos actuales** de la anterior, incluidos los correos. No basta con volver a vincular el formulario: se perderían las correcciones manuales y las filas pegadas a mano.
+3. Revisar las columnas y el nombre de la hoja, compartirla como se indica arriba, enviar una respuesta de prueba, comprobar que llega con su correo, borrarla y comparar la cantidad de filas con la planilla anterior.
+4. Definir `TENGEN_SHEET_URL` en Posit Connect Cloud, publicar y comprobar que la aplicación muestra los datos y un resultado nuevo.
+5. Solo entonces dejar la planilla anterior como **Restringida** y comprobar, sin iniciar sesión, que el enlace antiguo ya no funciona.
+6. Revisar que «cualquier persona con el enlace» no pueda editar ninguna de las dos planillas y que solo personas de confianza puedan editar el formulario.
+
 ## Importar resultados de torneos
 
-Versión actual: 0.2.0 (`app_version` en `app.R`).
+Versión actual: 0.2.1 (`app_version` en `app.R`).
 
 Los resultados de torneos (archivos de [OpenGotha](http://opengotha.info/) exportados a Excel) se agregan a los datos de partidas con scripts en R, que se ejecutan desde la carpeta del proyecto. Los scripts están en `scripts/` (no en `R/`, porque Shiny carga automáticamente todo lo que hay en `R/`) y las pruebas en `tests/testthat/`.
 
