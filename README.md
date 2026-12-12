@@ -256,7 +256,7 @@ devtools::test()
 devtools::check()
 ```
 
-La versión se cambia solo en `DESCRIPTION`; los cambios se anotan en `NEWS.md`. **No incluir en este repositorio** datos, nombres de personas del club ni el enlace a la Google Sheet.
+La versión y su fecha (campos `Version` y `Date`, que la aplicación muestra al pie) se cambian solo en `DESCRIPTION`; los cambios se anotan en `NEWS.md`. **No incluir en este repositorio** datos, nombres de personas del club ni el enlace a la Google Sheet.
 
 # Referencias
 

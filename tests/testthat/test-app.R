@@ -93,6 +93,8 @@ test_that("the interface and the server work with loaded data", {
   d <- load_app_data("unused", fixes, raw = fake_sheet())
   ui <- as.character(app_ui(d, theme = bslib::bs_theme(version = 5)))
   expect_match(ui, "tengen/tengen.png", fixed = TRUE)
+  expect_match(ui, app_version(), fixed = TRUE)
+  expect_match(ui, app_date(), fixed = TRUE)
   expect_false(grepl("googletagmanager", ui, fixed = TRUE))
   shiny::testServer(app_server(d), {
     expect_equal(output$numero_partidos, "4")
@@ -107,6 +109,7 @@ test_that("the interface and the server work with loaded data", {
 test_that("static files and the version are found in the package", {
   expect_true(file.exists(system.file("app", "www", "tengen.png", package = "Tengen")))
   expect_match(app_version(), "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+  expect_match(app_date(), "^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 })
 
 # a sheet in which one player's rating ends below zero: three losses on one day

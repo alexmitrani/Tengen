@@ -1,3 +1,7 @@
+# Tengen 0.4.1
+
+- El pie de la aplicación muestra la versión y su fecha.
+
 # Tengen 0.4.0
 
 - Funciones nuevas: `find_duplicate_games()` lista las partidas de torneo que pueden

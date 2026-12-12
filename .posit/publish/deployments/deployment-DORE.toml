@@ -2,7 +2,7 @@
 "$schema" = "https://cdn.posit.co/publisher/schemas/posit-publishing-record-schema-v3.json"
 server_type = "connect_cloud"
 server_url = "https://connect.posit.cloud"
-client_version = "2.12.0"
+client_version = "2.14.0"
 created_at = "2026-11-30T02:40:58.907Z"
 type = "r-shiny"
 configuration_name = "Tengen-G2OQ"
@@ -10,8 +10,8 @@ id = "01a05a01-9c74-56e2-7a91-d98518d03895"
 dashboard_url = "https://connect.posit.cloud/clubtengen/content/01a05a01-9c74-56e2-7a91-d98518d03895"
 direct_url = "https://01a05a01-9c74-56e2-7a91-d98518d03895.share.connect.posit.cloud"
 logs_url = "https://connect.posit.cloud/clubtengen/content/01a05a01-9c74-56e2-7a91-d98518d03895/history"
-deployed_at = "2026-11-30T04:15:10.508Z"
-bundle_id = "01a22aa9-b565-2a4b-672e-1f56069da5b0"
+deployed_at = "2026-12-12T19:21:16.398Z"
+bundle_id = "01a26bb3-7a77-9a96-7ef5-a76d7ba9fc72"
 files = [
     ".posit/publish/deployments/deployment-DORE.toml",
     "DESCRIPTION",
@@ -27,6 +27,7 @@ files = [
     "R/players.R",
     "R/ratings.R",
     "R/run_app.R",
+    "R/summary.R",
     "R/workflow.R",
     "app.R",
     "inst/app/www/tengen.png",
@@ -337,6 +338,62 @@ needs_compilation = "yes"
 author = "Object-Oriented Programming Working Group [cph], Davis Vaughan [aut], Jim Hester [aut] (ORCID: <https://orcid.org/0000-0002-2739-7082>), Tomasz Kalinowski [aut], Will Landau [aut], Michael Lawrence [aut], Martin Maechler [aut] (ORCID: <https://orcid.org/0000-0002-8685-9910>), Luke Tierney [aut], Hadley Wickham [aut, cre] (ORCID: <https://orcid.org/0000-0003-4757-117X>)"
 maintainer = "Hadley Wickham <hadley@posit.co>"
 repository = "CRAN"
+
+[renv.packages.Tengen]
+package = "Tengen"
+version = "0.4.0"
+source = "GitHub"
+title = "Ratings del Club Tengen de Go"
+"authors@r" = "person(\"Alex\", \"Mitrani\", email = \"alexmitrani@users.noreply.github.com\", role = c(\"aut\", \"cre\"))"
+description = "Aplicación web que calcula con Glicko-2 los ratings de las personas del Club Tengen de Go a partir de los resultados de sus partidas, y funciones para incorporar los resultados de torneos de OpenGotha."
+license = "AGPL-3"
+url = "https://github.com/alexmitrani/Tengen"
+bug_reports = "https://github.com/alexmitrani/Tengen/issues"
+encoding = "UTF-8"
+language = "es"
+depends = [
+    "R (>= 4.1.0)",
+]
+imports = [
+    "bslib",
+    "dplyr (>= 1.1.1)",
+    "DT",
+    "ggplot2",
+    "gsheet",
+    "htmltools",
+    "openxlsx",
+    "PlayerRatings",
+    "plotly",
+    "readxl",
+    "shiny",
+    "stats",
+    "stringdist",
+    "stringi",
+    "stringr",
+    "thematic",
+    "tibble",
+    "tidyr",
+    "utils",
+]
+suggests = [
+    "knitr",
+    "pkgload",
+    "rmarkdown",
+    "testthat (>= 3.0.0)",
+]
+vignette_builder = "knitr"
+"config/testthat/edition" = "3"
+roxygen = "list(markdown = TRUE)"
+roxygen_note = "7.3.3"
+remote_type = "github"
+remote_host = "api.github.com"
+remote_repo = "Tengen"
+remote_username = "alexmitrani"
+remote_ref = "HEAD"
+remote_sha = "cb2c639695d5fe06cca9b8f72274a991a6441e12"
+needs_compilation = "no"
+author = "Alex Mitrani [aut, cre]"
+maintainer = "Alex Mitrani <alexmitrani@users.noreply.github.com>"
 
 [renv.packages.askpass]
 package = "askpass"

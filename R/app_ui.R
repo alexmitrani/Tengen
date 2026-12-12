@@ -20,6 +20,16 @@ app_version <- function() {
   unname(read.dcf(system.file("DESCRIPTION", package = "Tengen"), fields = "Version")[1, 1])
 }
 
+#' Fecha de la versión de la aplicación
+#'
+#' Se define en el campo `Date` del archivo `DESCRIPTION`, junto a la versión.
+#'
+#' @return la fecha, como texto `aaaa-mm-dd`.
+#' @keywords internal
+app_date <- function() {
+  unname(read.dcf(system.file("DESCRIPTION", package = "Tengen"), fields = "Date")[1, 1])
+}
+
 #' Interfaz de usuario
 #'
 #' @param data datos de la aplicación, como los de [load_app_data()].
@@ -88,6 +98,8 @@ app_ui <- function(data, theme = app_theme()) {
     shiny::tags$div(
       shiny::tags$br(),
       shiny::tags$a(href = "https://github.com/alexmitrani/Tengen", "Tengen-app GitHub"),
+      shiny::tags$br(),
+      paste0("Versi\u00f3n ", app_version(), ", del ", app_date(), "."),
       shiny::tags$br()
     )
 

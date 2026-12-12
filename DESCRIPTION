@@ -1,6 +1,7 @@
 Package: Tengen
 Title: Ratings del Club Tengen de Go
-Version: 0.4.0
+Version: 0.4.1
+Date: 2026-12-12
 Authors@R: 
     person("Alex", "Mitrani", email = "alexmitrani@users.noreply.github.com",
            role = c("aut", "cre"))
