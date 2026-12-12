@@ -40,6 +40,16 @@ ratings_excluded_rows <- function(ratings, lookup) {
   id_of(ratings[[3]]) %in% ex | id_of(ratings[[4]]) %in% ex
 }
 
+#' Clave para comparar fechas y horas
+#'
+#' Al escribir y volver a leer un libro de Excel, una fecha y hora puede cambiar en
+#' fracciones de segundo, así que se comparan redondeadas al segundo.
+#'
+#' @param x vector de fechas y horas.
+#' @return los segundos transcurridos desde 1970, sin decimales.
+#' @keywords internal
+time_key <- function(x) round(as.numeric(as.POSIXct(x, tz = "UTC")))
+
 #' Sumar las partidas archivadas
 #'
 #' Las filas del archivo de partidas excluidas se agregan a los datos, salvo cuando
@@ -54,7 +64,7 @@ combine_ratings_archive <- function(ratings, archive) {
   if (is.null(archive) || nrow(archive) == 0) return(ratings)
   names(archive) <- names(ratings)
   archive[[1]] <- as.POSIXct(archive[[1]], tz = "UTC")
-  keep <- !as.numeric(archive[[1]]) %in% as.numeric(as.POSIXct(ratings[[1]], tz = "UTC"))
+  keep <- !time_key(archive[[1]]) %in% time_key(ratings[[1]])
   rbind(ratings, archive[keep, ])
 }
 
@@ -151,7 +161,7 @@ merge_tournament_games <- function(ratings, games, lookup) {
   ts <-as.POSIXct(paste(new$date, "12:00:00"), tz = "UTC")
   ts <- ts + 30 * (ave(seq_along(ts), new$date, FUN = seq_along) - 1)
   for (k in seq_along(ts)) {                                # keep timestamps unique
-    while (ts[k] %in% c(ratings[[1]], ts[seq_len(k - 1)])) ts[k] <- ts[k] + 1
+    while (time_key(ts[k]) %in% c(time_key(ratings[[1]]), time_key(ts[seq_len(k - 1)]))) ts[k] <- ts[k] + 1
   }
   new_rows <- ratings[0, ]
   if (nrow(new) > 0) {

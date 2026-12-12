@@ -46,4 +46,11 @@ Solo se unen automáticamente los nombres idénticos salvo tildes, mayúsculas y
 espacios, las correcciones de \code{name_fixes} y las uniones que la persona usuaria
 escribe en la hoja \code{decisions}. Los nombres parecidos nunca se unen solos.
 }
+\details{
+Los nombres que compartían identificador en \code{prior_lookup} siguen unidos, aunque
+la decisión o corrección que los unió ya no se reproduzca. Para separarlos se
+escribe en la columna \code{distinct_from} de \code{decisions} el identificador de la
+persona que ese nombre \strong{no} es. Cada persona tiene un identificador propio; si
+no fuera así, la función se detiene.
+}
 \keyword{internal}

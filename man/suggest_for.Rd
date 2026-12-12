@@ -5,7 +5,7 @@
 \alias{.suggest_for}
 \title{Sugerir posibles coincidencias para un jugador de torneo}
 \usage{
-.suggest_for(i, groups, ids = FALSE)
+.suggest_for(i, groups, ids = FALSE, not_same = character())
 }
 \arguments{
 \item{i}{fila del jugador en \code{groups}.}
@@ -13,6 +13,8 @@
 \item{groups}{data frame con una fila por jugador.}
 
 \item{ids}{si es \code{TRUE}, devuelve identificadores en vez de nombres.}
+
+\item{not_same}{pares de identificadores (\code{"P001 P002"}) que no se sugieren.}
 }
 \value{
 una cadena con las sugerencias separadas por \verb{;} (vacía si no hay).

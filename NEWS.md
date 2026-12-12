@@ -1,3 +1,14 @@
+# Tengen 0.3.2
+
+- Corregido: dos jugadores podían quedar con el mismo `player_id` cuando una unión
+  anterior de nombres dejaba de reproducirse; si uno estaba excluido, se quitaban
+  las partidas de ambos. Ahora las uniones anteriores se conservan.
+- Columna nueva `distinct_from` en la hoja `decisions`, para indicar que dos nombres
+  son personas distintas (también sirve para deshacer una unión).
+- Corregida la falsa alarma de "descarga antigua" por diferencias de fracciones de
+  segundo.
+- Una celda `0=` ya no detiene la lectura de un torneo.
+
 # Tengen 0.3.1
 
 - El gráfico aplica el mismo rango mínimo (30 kyu) que la tabla. Antes fallaba

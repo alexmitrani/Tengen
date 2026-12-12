@@ -95,3 +95,15 @@ test_that("new and unfinished players are reported without writing anything", {
   expect_equal(x$status[x$name == "Pedro"], "excluded")
   expect_false("Beto Lopez" %in% x$name)
 })
+
+test_that("fractions of a second do not look like an older download", {
+  root <- make_root()
+  run_quietly(update_player_index(root, tournaments_file = "torneos.xlsx"))
+  run_quietly(import_tournaments(root, tournaments_file = "torneos.xlsx", allow_unresolved = TRUE))
+  paths <- tengen_paths(root)
+  r <- read_ratings(paths$ratings)
+  r[[1]] <- r[[1]] + 0.4
+  write_ratings_workbook(r, paths$ratings)
+  expect_no_error(run_quietly(import_tournaments(root, tournaments_file = "torneos.xlsx",
+                                                 allow_unresolved = TRUE)))
+})

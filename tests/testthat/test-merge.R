@@ -64,3 +64,10 @@ test_that("archived rows are added back to the ratings unless the sheet has the 
   expect_equal(nrow(both), 2)
   expect_equal(both$B, c("Beto Lopez", "Pedro"))
 })
+
+test_that("timestamps that differ by a fraction of a second are the same", {
+  ts <- as.POSIXct("2026-01-10 12:00:00", tz = "UTC")
+  mk <- function(ts) { d <- data.frame(ts, NA_character_, "Ana Perez", "Beto Lopez", "19 x 19", 0, "Negro", "")
+                       names(d) <- c("Timestamp", "Email", "N", "B", "S", "H", "W", "C"); d }
+  expect_equal(nrow(combine_ratings_archive(mk(ts + 0.0000004), mk(ts - 0.0000004))), 1)
+})

@@ -118,3 +118,48 @@ test_that("ids stay stable when ratings use the recommended names (after consoli
   expect_equal(x2$index$player_id[x2$index$recommended_name == "Pia Valdes"], id_alex)
   expect_equal(nrow(x2$index), 2)
 })
+
+test_that("an earlier union that is no longer reproduced keeps one id per person", {
+  r <- c(rep("Ana Soto", 6), "Anita")
+  x1 <- build_player_index(r, character(), name_fixes = c(anita = "ana soto"), min_games = 5)
+  x2 <- build_player_index(r, character(), prior_lookup = x1$lookup, min_games = 5)   # fix removed
+  expect_equal(anyDuplicated(c(x2$index$player_id, x2$excluded$player_id)), 0)
+  expect_equal(length(unique(x2$lookup$player_id)), 1)
+  expect_false(any(x2$lookup$excluded))          # Ana Soto's games are not dropped
+})
+
+test_that("names that left the data stay in the lookup", {
+  x1 <- build_player_index(c("Ana Soto", "Anita"), character(), name_fixes = c(anita = "ana soto"),
+                           min_games = 0)
+  x2 <- build_player_index("Ana Soto", character(), prior_lookup = x1$lookup, min_games = 0)
+  expect_true("Anita" %in% x2$lookup$name_variant)
+  expect_equal(x2$lookup$player_id[x2$lookup$name_variant == "Anita"], x2$index$player_id)
+  expect_equal(nrow(x2$index), 1)
+})
+
+test_that("distinct_from silences a suggestion and undoes a union", {
+  r <- c("Pia", "Dani"); t <- "Valdes Pia"
+  x1 <- bpi(r, t)
+  d <- x1$decisions
+  d$distinct_from <- d$suggested_match_player_id
+  x2 <- bpi(r, t, prior_lookup = x1$lookup, decisions = d)
+  expect_false(any(x2$index$needs_review))
+  expect_equal(nrow(x2$decisions), 1)
+
+  # union by decision, then undone
+  m <- data.frame(source = "tournament", name_variant = t, merge_into = "Pia")
+  u <- bpi(r, t, prior_lookup = x1$lookup, decisions = m)
+  shared <- u$lookup$player_id[u$lookup$name_variant == "Pia"]
+  s <- data.frame(source = "tournament", name_variant = t, merge_into = "", distinct_from = shared)
+  v <- bpi(r, t, prior_lookup = u$lookup, decisions = s)
+  l <- v$lookup
+  expect_equal(l$player_id[l$name_variant == "Pia"], shared)
+  expect_false(l$player_id[l$name_variant == t] == shared)
+  # the split is stable
+  w <- bpi(r, t, prior_lookup = v$lookup, decisions = v$decisions)
+  expect_equal(w$lookup$player_id, v$lookup$player_id)
+  expect_error(bpi(r, t, prior_lookup = u$lookup,
+                   decisions = data.frame(source = "tournament", name_variant = t,
+                                          merge_into = "Pia", distinct_from = shared)),
+               "contradice")
+})

@@ -82,16 +82,18 @@ next_ids <- function(n, existing) {
 #' @param i fila del jugador en `groups`.
 #' @param groups data frame con una fila por jugador.
 #' @param ids si es `TRUE`, devuelve identificadores en vez de nombres.
+#' @param not_same pares de identificadores (`"P001 P002"`) que no se sugieren.
 #' @return una cadena con las sugerencias separadas por `;` (vacía si no hay).
 #' @keywords internal
 #' @name suggest_for
-.suggest_for <- function(i, groups, ids = FALSE) {
+.suggest_for <- function(i, groups, ids = FALSE, not_same = character()) {
   g <- groups[i, ]
   if (g$has_ratings || !g$has_tournament) return("")
   toks <- strsplit(g$key, " ")[[1]]
   out <- character()
   for (j in seq_len(nrow(groups))[-i]) {
     o <- groups[j, ]
+    if (paste(g$player_id, o$player_id) %in% not_same) next
     otoks <- strsplit(o$key, " ")[[1]]
     close <- stringdist::stringdist(g$key, o$key, method = "jw") < 0.1
     subset <- all(otoks %in% toks) || all(toks %in% otoks)
@@ -104,11 +106,33 @@ next_ids <- function(n, existing) {
   paste(unique(out), collapse = "; ")
 }
 
+#' Identificadores en una celda de `distinct_from`
+#'
+#' @param x texto de una celda, p. ej. `"P002; P010"`.
+#' @return los identificadores. Se detiene si algo no es un identificador.
+#' @keywords internal
+parse_ids <- function(x) {
+  if (is.na(x)) return(character())
+  ids <- trimws(strsplit(x, ";", fixed = TRUE)[[1]])
+  ids <- ids[nzchar(ids)]
+  if (any(!grepl("^P[0-9]+$", ids))) {
+    stop("En la columna 'distinct_from' de la hoja 'decisions' van identificadores (P001; P002), no: ",
+         x, call. = FALSE)
+  }
+  ids
+}
+
 #' Construir el índice de jugadores
 #'
 #' Solo se unen automáticamente los nombres idénticos salvo tildes, mayúsculas y
 #' espacios, las correcciones de `name_fixes` y las uniones que la persona usuaria
 #' escribe en la hoja `decisions`. Los nombres parecidos nunca se unen solos.
+#'
+#' Los nombres que compartían identificador en `prior_lookup` siguen unidos, aunque
+#' la decisión o corrección que los unió ya no se reproduzca. Para separarlos se
+#' escribe en la columna `distinct_from` de `decisions` el identificador de la
+#' persona que ese nombre **no** es. Cada persona tiene un identificador propio; si
+#' no fuera así, la función se detiene.
 #'
 #' @param ratings_names nombres de las partidas, uno por cada uso (para poder
 #'   contarlos).
@@ -174,7 +198,6 @@ build_player_index <- function(ratings_names, tournament_names,
   }
 
   # ids
-  gkeys <- unique(vars$gkey)
   prior_id <- rep(NA_character_, nrow(vars))
   if (!is.null(prior_lookup) && nrow(prior_lookup) > 0) {
     prior_id <- prior_lookup$player_id[match(paste(vars$source, vars$name_variant),
@@ -187,6 +210,38 @@ build_player_index <- function(ratings_names, tournament_names,
       prior_id[use] <- by_rec[use]
     }
   }
+
+  # nombres marcados como personas distintas: el nombre (con sus variantes iguales
+  # salvo tildes y mayúsculas) no se une a la persona indicada
+  apart <- list()
+  if (!is.null(decisions) && "distinct_from" %in% names(decisions)) {
+    for (k in which(!is.na(decisions$distinct_from) & nzchar(trimws(decisions$distinct_from)))) {
+      v <- which(vars$source == decisions$source[k] & vars$name_variant == decisions$name_variant[k])
+      if (length(v) == 0) next
+      same <- which(normalize_name(vars$full) == normalize_name(vars$full[v[1]]))
+      no <- parse_ids(decisions$distinct_from[k])
+      target <- trimws(decisions$merge_into[k])
+      for (id in no) {
+        others <- setdiff(which(vars$gkey == vars$gkey[v[1]]), same)
+        holder <- id %in% prior_id[others]
+        if (!is.na(target) && nzchar(target) && (target == id || holder)) {
+          stop(sprintf("La hoja 'decisions' se contradice en '%s': merge_into = '%s' y distinct_from = '%s'.",
+                       decisions$name_variant[k], target, id), call. = FALSE)
+        }
+        if (holder) vars$gkey[same] <- paste0(vars$gkey[v[1]], " ~", v[1])
+        prior_id[same][prior_id[same] %in% id] <- NA_character_
+      }
+      apart[[length(apart) + 1]] <- list(vars = same, ids = no)
+    }
+  }
+
+  # los nombres que ya compartían identificador siguen unidos
+  for (id in unique(prior_id[!is.na(prior_id)])) {
+    keys <- unique(vars$gkey[which(prior_id == id)])
+    if (length(keys) > 1) vars$gkey[vars$gkey %in% keys] <- keys[1]
+  }
+
+  gkeys <- unique(vars$gkey)
   ids <- setNames(rep(NA_character_, length(gkeys)), gkeys)
   for (g in gkeys) {
     p <- prior_id[vars$gkey == g]
@@ -228,14 +283,24 @@ build_player_index <- function(ratings_names, tournament_names,
       n_games_ratings = sum(v$n), n_games_tournament = sum(v$nt), stringsAsFactors = FALSE)
   }))
   groups <- groups[order(groups$player_id), ]
+  if (anyDuplicated(groups$player_id)) {
+    stop("Error interno: hay jugadores distintos con el mismo player_id (",
+         paste(unique(groups$player_id[duplicated(groups$player_id)]), collapse = ", "), ").", call. = FALSE)
+  }
+  # pares que la persona usuaria marcó como distintos: no se sugieren
+  not_same <- unlist(lapply(apart, function(a) {
+    own <- unique(vars$player_id[a$vars])
+    c(outer(own, a$ids, paste), outer(a$ids, own, paste))
+  }))
   groups$n_games_total <- groups$n_games_ratings + groups$n_games_tournament
   groups$excluded <- !grepl(" ", trimws(groups$recommended)) & groups$n_games_total < min_games
   excl <- groups[groups$excluded, ]
   groups <- groups[!groups$excluded, ]
   vars$excluded <- vars$player_id %in% excl$player_id
-  groups$suggested_matches <- vapply(seq_len(nrow(groups)), .suggest_for, character(1), groups = groups)
+  groups$suggested_matches <- vapply(seq_len(nrow(groups)), .suggest_for, character(1), groups = groups,
+                                     not_same = not_same)
   groups$suggested_match_player_id <- vapply(seq_len(nrow(groups)), .suggest_for, character(1),
-                                             groups = groups, ids = TRUE)
+                                             groups = groups, ids = TRUE, not_same = not_same)
   groups$status <- ifelse(groups$has_ratings & groups$has_tournament, "linked",
                    ifelse(groups$has_ratings, "ratings_only", "tournament_only"))
   groups$needs_review <- groups$suggested_matches != ""
@@ -256,6 +321,20 @@ build_player_index <- function(ratings_names, tournament_names,
 
   lookup <- vars[, c("source", "name_variant", "player_id", "recommended", "excluded")]
   names(lookup)[4] <- "recommended_name"
+  # los nombres anteriores que ya no aparecen se conservan, para reconocerlos si vuelven
+  if (!is.null(prior_lookup) && nrow(prior_lookup) > 0) {
+    gone <- prior_lookup[!paste(prior_lookup$source, prior_lookup$name_variant) %in%
+                           paste(lookup$source, lookup$name_variant), , drop = FALSE]
+    if (nrow(gone) > 0) {
+      now <- match(gone$player_id, lookup$player_id)
+      old_rec <- if ("recommended_name" %in% names(gone)) gone$recommended_name else gone$name_variant
+      old_excl <- if ("excluded" %in% names(gone)) gone$excluded %in% c(TRUE, "TRUE") else logical(nrow(gone))
+      lookup <- rbind(lookup, data.frame(
+        source = gone$source, name_variant = gone$name_variant, player_id = gone$player_id,
+        recommended_name = ifelse(is.na(now), old_rec, lookup$recommended_name[now]),
+        excluded = ifelse(is.na(now), old_excl, lookup$excluded[now]), stringsAsFactors = FALSE))
+    }
+  }
 
   # decisions sheet: pending rows + decisions already applied
   pending <- groups[groups$needs_review, ]
@@ -264,12 +343,22 @@ build_player_index <- function(ratings_names, tournament_names,
     name_variant = vapply(pending$tournament_names, function(x) strsplit(x, "; ")[[1]][1], character(1)),
     player_id = pending$player_id, recommended_name = pending$recommended,
     suggested_matches = pending$suggested_matches,
-    suggested_match_player_id = pending$suggested_match_player_id, merge_into = rep("", nrow(pending)), stringsAsFactors = FALSE)
+    suggested_match_player_id = pending$suggested_match_player_id, merge_into = rep("", nrow(pending)),
+    distinct_from = rep("", nrow(pending)), stringsAsFactors = FALSE)
   if (!is.null(decisions) && nrow(decisions) > 0) {
-    kept <- decisions[!is.na(decisions$merge_into) & trimws(decisions$merge_into) != "", , drop = FALSE]
+    filled <- function(col) {
+      if (is.null(decisions[[col]])) return(logical(nrow(decisions)))
+      !is.na(decisions[[col]]) & trimws(decisions[[col]]) != ""
+    }
+    kept <- decisions[filled("merge_into") | filled("distinct_from"), , drop = FALSE]
     kept <- kept[, intersect(names(new_dec), names(kept)), drop = FALSE]
     for (cn in setdiff(names(new_dec), names(kept))) kept[[cn]] <- rep("", nrow(kept))
     kept <- kept[, names(new_dec)]
+    # una fila ya decidida muestra las sugerencias vigentes
+    now <- match(paste(kept$source, kept$name_variant), paste(new_dec$source, new_dec$name_variant))
+    for (cn in c("player_id", "recommended_name", "suggested_matches", "suggested_match_player_id")) {
+      kept[[cn]][!is.na(now)] <- new_dec[[cn]][now[!is.na(now)]]
+    }
     new_dec <- rbind(new_dec[!new_dec$name_variant %in% kept$name_variant, ], kept)
   }
   # renames sheet: keep the user's entries and add a blank row for every player that still

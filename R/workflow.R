@@ -208,8 +208,8 @@ import_tournaments <- function(root = ".", ratings_file = NULL,
   if (file.exists(paths$output) && !force) {
     prev <- read_ratings(paths$output)
     prev <- prev[!grepl("^torneo", normalize_name(ifelse(is.na(prev[[8]]), "", prev[[8]]))), ]
-    known <- c(as.numeric(out[[1]]), as.numeric(ratings[[1]]))
-    lost <- prev[!as.numeric(prev[[1]]) %in% known, ]
+    known <- c(time_key(out[[1]]), time_key(ratings[[1]]))
+    lost <- prev[!time_key(prev[[1]]) %in% known, ]
     if (nrow(lost) > 0) {
       stop(sprintf(paste0("%d rows of the existing %s are not in the input data (is the input an older ",
                           "download?). Nothing was written. Use force = TRUE to overwrite anyway."),

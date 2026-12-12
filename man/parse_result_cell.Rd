@@ -12,7 +12,7 @@ parse_result_cell(x)
 \value{
 \code{NULL} si la celda está vacía; si no, una lista con \code{opponent},
 \code{result}, \code{colour} y \code{handicap}. Se detiene con celdas no reconocidas y con
-empates.
+empates. Con oponente 0 no hay partida, así que \code{"0="} no es un empate.
 }
 \description{
 Leer una celda de resultado de OpenGotha

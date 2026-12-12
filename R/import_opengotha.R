@@ -10,14 +10,14 @@
 #' @param x contenido de la celda, p. ej. `"12+"`, `"4-/w0"` o `"0+"` (descanso).
 #' @return `NULL` si la celda está vacía; si no, una lista con `opponent`,
 #'   `result`, `colour` y `handicap`. Se detiene con celdas no reconocidas y con
-#'   empates.
+#'   empates. Con oponente 0 no hay partida, así que `"0="` no es un empate.
 #' @keywords internal
 parse_result_cell <- function(x) {
   x <- trimws(as.character(x))
   if (is.na(x) || x == "") return(NULL)
   m <- regmatches(x, regexec("^(\\d+)([+=-])(?:/([bw])(\\d+))?$", x))[[1]]
   if (length(m) == 0) stop(sprintf("Unrecognised result cell: '%s'", x), call. = FALSE)
-  if (m[3] == "=") stop(sprintf("Draws are not supported (cell '%s')", x), call. = FALSE)
+  if (m[3] == "=" && as.integer(m[2]) != 0) stop(sprintf("Draws are not supported (cell '%s')", x), call. = FALSE)
   list(opponent = as.integer(m[2]), result = m[3],
        colour = if (m[4] == "") NA_character_ else m[4],
        handicap = if (m[5] == "") NA_integer_ else as.integer(m[5]))

@@ -27,3 +27,7 @@ test_that("missing date gives a clear error", {
   f <- tempfile(fileext = ".xlsx"); make_workbook(f)
   expect_error(read_opengotha_sheet(f, "NoDate"), "date not found")
 })
+
+test_that("a 0= cell is a round without a game, not a draw", {
+  expect_equal(parse_result_cell("0=")$opponent, 0)
+})
