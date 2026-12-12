@@ -2,19 +2,29 @@
 % Please edit documentation in R/import_opengotha.R
 \name{read_all_tournaments}
 \alias{read_all_tournaments}
-\title{Leer todos los torneos de un libro}
+\title{Leer todos los torneos}
 \usage{
-read_all_tournaments(path, sheets = NULL)
+read_all_tournaments(
+  paths,
+  sheets = NULL,
+  config = read_tournament_config(""),
+  name_fixes = new_name_fixes()
+)
 }
 \arguments{
-\item{path}{ruta del libro de Excel.}
+\item{paths}{rutas de uno o más libros de Excel.}
 
-\item{sheets}{hojas que se leen; por defecto, todas.}
+\item{sheets}{hojas que se leen; por defecto, las que indica \code{\link[=tournament_sheets]{tournament_sheets()}}.}
+
+\item{config}{configuración, como la entrega \code{\link[=read_tournament_config]{read_tournament_config()}}.}
+
+\item{name_fixes}{data frame con las columnas \code{variant} y \code{canonical}.}
 }
 \value{
-las partidas de todas las hojas, con la columna \code{sheet_order}.
+las partidas de todas las hojas, ordenadas por la fecha del torneo, con la
+columna \code{sheet_order}.
 }
 \description{
-Leer todos los torneos de un libro
+Leer todos los torneos
 }
 \keyword{internal}

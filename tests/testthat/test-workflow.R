@@ -1,21 +1,3 @@
-# a temporary data folder with the layout of the private repository
-make_root <- function() {
-  root <- tempfile("datos")
-  for (d in c("data", "config")) dir.create(file.path(root, d), recursive = TRUE)
-  ratings <- data.frame(
-    as.POSIXct(c("2026-01-10 12:00:00", "2026-01-11 12:00:00", "2026-01-12 12:00:00"), tz = "UTC"),
-    NA_character_, c("Ana Perez", "Beto Lopez", "Ana Perez"), c("Beto Lopez", "Cris Soto", "Pedro"),
-    "19 x 19", 0, "Negro", NA_character_)
-  names(ratings) <- c("Timestamp", "Email address", "N", "B", "S", "H", "W", "C")
-  write_ratings_workbook(ratings, file.path(root, "data", "Club Tengen de Go - Registro de Partidas (Responses).xlsx"))
-  make_workbook(file.path(root, "data", "torneos.xlsx"))
-  wb <- openxlsx::loadWorkbook(file.path(root, "data", "torneos.xlsx"))
-  openxlsx::removeWorksheet(wb, "NoDate")
-  openxlsx::removeWorksheet(wb, "T_9x9")
-  openxlsx::saveWorkbook(wb, file.path(root, "data", "torneos.xlsx"), overwrite = TRUE)
-  writeLines("variant,canonical", file.path(root, "config", "name_fixes.csv"))
-  root
-}
 run_quietly <- function(expr) {
   value <- NULL
   utils::capture.output(value <- suppressWarnings(expr))

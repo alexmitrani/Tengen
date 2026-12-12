@@ -1,9 +1,11 @@
-# OpenGotha tournament workbook importer.
+# Lectura de torneos.
 #
-# Expected layout of every sheet: row 1 = tournament title; a header row whose
-# first cell is "Num" (columns Num, Name, "R 1", "R 2", ...); one row per player;
-# below the table a cell starting with "OpenGotha" and, directly below it, the
-# tournament date (Excel date/time or text like "24/01/2026 18:32:00").
+# Expected layout of every sheet: a header row whose first cell is "Num" (columns
+# Num, Name or Nombre + Apellido, "R 1", "R 2", ...) and one row per player.
+# OpenGotha also writes the title in cell A1 and, below the table, a cell
+# starting with "OpenGotha" with the date directly below it (Excel date/time or
+# text like "24/01/2026 18:32:00"). Title and date can also come from
+# config/tournaments.csv.
 
 #' Leer una celda de resultado de OpenGotha
 #'
@@ -17,7 +19,9 @@ parse_result_cell <- function(x) {
   if (is.na(x) || x == "") return(NULL)
   m <- regmatches(x, regexec("^(\\d+)([+=-])(?:/([bw])(\\d+))?$", x))[[1]]
   if (length(m) == 0) stop(sprintf("Unrecognised result cell: '%s'", x), call. = FALSE)
-  if (m[3] == "=" && as.integer(m[2]) != 0) stop(sprintf("Draws are not supported (cell '%s')", x), call. = FALSE)
+  if (m[3] == "=" && as.integer(m[2]) != 0) {
+    stop(sprintf("Draws are not supported (cell '%s')", x), call. = FALSE)
+  }
   list(opponent = as.integer(m[2]), result = m[3],
        colour = if (m[4] == "") NA_character_ else m[4],
        handicap = if (m[5] == "") NA_integer_ else as.integer(m[5]))
@@ -53,34 +57,82 @@ detect_board <- function(...) {
   "19 x 19"
 }
 
-#' Leer una hoja de torneo
+#' Leer la tabla de una hoja de torneo
+#'
+#' La tabla necesita una fila de encabezado cuya primera celda es `Num`, con las
+#' columnas `R 1`, `R 2`, ... y los nombres en `Nombre` y `Apellido` o en `Name`
+#' (`APELLIDO NOMBRE`). Si están `Nombre` y `Apellido`, se usan esas columnas, con
+#' las correcciones de `name_fixes`.
 #'
 #' @param path ruta del libro de Excel.
 #' @param sheet nombre de la hoja.
-#' @return un data frame con una fila por partida, o `NULL` si no hay partidas.
+#' @param name_fixes data frame con las columnas `variant` y `canonical`.
+#' @return `NULL` (con un aviso) si la hoja está vacía; si no, una lista con `raw`,
+#'   `header_row`, `header`, `rows` (filas de jugadores), `name` (en formato
+#'   `APELLIDO NOMBRE`) y `full` (`Nombre Apellido`; `NA` si no se conoce la
+#'   división).
 #' @keywords internal
-read_opengotha_sheet <- function(path, sheet) {
+read_tournament_table <- function(path, sheet, name_fixes = new_name_fixes()) {
   raw <- suppressMessages(readxl::read_excel(path, sheet = sheet, col_names = FALSE,
                                              col_types = "text", .name_repair = "minimal"))
   raw <- as.matrix(raw)
-  title <- raw[1, 1]
+  if (all(is.na(raw))) {
+    warning(sprintf("Sheet '%s' is empty: skipped", sheet), call. = FALSE)
+    return(NULL)
+  }
   hdr <- which(raw[, 1] == "Num")[1]
   if (is.na(hdr)) stop(sprintf("Sheet '%s': header row (first cell 'Num') not found", sheet), call. = FALSE)
-  header <- raw[hdr, ]
-  name_col <- which(header == "Name")[1]
-  r_cols <- which(grepl("^R ?[0-9]+$", header))
-  if (is.na(name_col) || length(r_cols) == 0) {
-    stop(sprintf("Sheet '%s': columns 'Name' and 'R 1'... not found", sheet), call. = FALSE)
-  }
-  date <- find_opengotha_date(raw)
-  if (is.na(date)) {
-    stop(sprintf("Sheet '%s': tournament date not found (expected below the 'OpenGotha' cell)", sheet),
+  header <- trimws(raw[hdr, ])
+  split <- all(c("Nombre", "Apellido") %in% header)
+  if ((!split && !"Name" %in% header) || !any(grepl("^R ?[0-9]+$", header))) {
+    stop(sprintf("Sheet '%s': columns 'Name' (or 'Nombre' and 'Apellido') and 'R 1'... not found", sheet),
          call. = FALSE)
   }
   rows <- integer()
   r <- hdr + 1
-  while (r <= nrow(raw) && !is.na(suppressWarnings(as.numeric(raw[r, 1])))) { rows <- c(rows, r); r <- r + 1 }
-  players <- data.frame(num = as.integer(as.numeric(raw[rows, 1])), name = trimws(raw[rows, name_col]),
+  while (r <= nrow(raw) && !is.na(suppressWarnings(as.numeric(raw[r, 1])))) {
+    rows <- c(rows, r)
+    r <- r + 1
+  }
+  if (split) {
+    nombre <- trimws(raw[rows, which(header == "Nombre")[1]])
+    apellido <- trimws(raw[rows, which(header == "Apellido")[1]])
+    completo <- paste(nombre, apellido)
+    corregido <- apply_name_fixes(completo, name_fixes)
+    cambia <- corregido != completo
+    nombre[cambia] <- sub(" [^ ]+$", "", corregido[cambia])
+    apellido[cambia] <- sub("^.* ", "", corregido[cambia])
+    name <- paste(apellido, nombre)
+    full <- stringi::stri_trans_totitle(paste(nombre, apellido))
+  } else {
+    name <- trimws(raw[rows, which(header == "Name")[1]])
+    full <- rep(NA_character_, length(name))
+  }
+  list(raw = raw, header_row = hdr, header = header, rows = rows, name = name, full = full)
+}
+
+#' Leer una hoja de torneo
+#'
+#' @inheritParams read_tournament_table
+#' @param title,date título y fecha del torneo; si son `NA` se toman de la hoja (la
+#'   celda A1, o el nombre de la hoja si no hay título; la fecha bajo `OpenGotha`).
+#' @return un data frame con una fila por partida, o `NULL` si no hay partidas.
+#' @keywords internal
+read_opengotha_sheet <- function(path, sheet, title = NA_character_, date = as.Date(NA),
+                                 name_fixes = new_name_fixes()) {
+  t <- read_tournament_table(path, sheet, name_fixes)
+  if (is.null(t)) return(NULL)
+  raw <- t$raw
+  rows <- t$rows
+  header <- t$header
+  r_cols <- which(grepl("^R ?[0-9]+$", header))
+  if (is.na(title)) title <- if (t$header_row > 1 && !is.na(raw[1, 1])) raw[1, 1] else sheet
+  if (is.na(date)) date <- find_opengotha_date(raw)
+  if (is.na(date)) {
+    stop(sprintf(paste0("Sheet '%s': tournament date not found (expected below the 'OpenGotha' cell, ",
+                        "or in config/tournaments.csv)"), sheet), call. = FALSE)
+  }
+  players <- data.frame(num = as.integer(as.numeric(raw[rows, 1])), name = t$name,
                         stringsAsFactors = FALSE)
 
   ent <- list()
@@ -137,38 +189,105 @@ read_opengotha_sheet <- function(path, sheet) {
   out[order(out$round, out$black_num), ]
 }
 
-#' Leer todos los torneos de un libro
+#' Leer la configuración de los torneos
 #'
-#' @inheritParams read_opengotha_sheet
-#' @param sheets hojas que se leen; por defecto, todas.
-#' @return las partidas de todas las hojas, con la columna `sheet_order`.
+#' @param path ruta de `config/tournaments.csv` (opcional), con la columna `sheet` y,
+#'   si se quiere, `file` (nombre del libro), `title` y `date` (`aaaa-mm-dd` o
+#'   `dd/mm/aaaa`).
+#' @return un data frame con las columnas `file`, `sheet`, `title` y `date`; sin
+#'   filas si el archivo no existe.
 #' @keywords internal
-read_all_tournaments <- function(path, sheets = NULL) {
-  if (is.null(sheets)) sheets <- readxl::excel_sheets(path)
-  res <- lapply(sheets, read_opengotha_sheet, path = path)
-  names(res) <- sheets
-  res <- res[!vapply(res, is.null, logical(1))]
+read_tournament_config <- function(path) {
+  empty <- data.frame(file = character(), sheet = character(), title = character(),
+                      date = as.Date(character()), stringsAsFactors = FALSE)
+  if (!file.exists(path)) return(empty)
+  d <- utils::read.csv(path, colClasses = "character", fileEncoding = "UTF-8-BOM",
+                       strip.white = TRUE, check.names = FALSE)
+  if (!"sheet" %in% names(d)) stop("El archivo ", path, " debe tener la columna 'sheet'.", call. = FALSE)
+  if (nrow(d) == 0) return(empty)
+  for (col in c("file", "title", "date")) if (is.null(d[[col]])) d[[col]] <- ""
+  date <- as.Date(d$date, format = "%Y-%m-%d")
+  slash <- grepl("/", d$date)
+  date[slash] <- as.Date(d$date[slash], format = "%d/%m/%Y")
+  if (any(nzchar(d$date) & is.na(date))) {
+    stop("El archivo ", path, " tiene fechas no reconocidas.", call. = FALSE)
+  }
+  d$title[!nzchar(d$title)] <- NA_character_
+  data.frame(file = d$file, sheet = d$sheet, title = d$title, date = date, stringsAsFactors = FALSE)
+}
+
+#' Hojas que se leen de uno o más libros
+#'
+#' De un libro que figura en la columna `file` de la configuración se leen solo sus
+#' hojas listadas; de los demás, todas.
+#'
+#' @param paths rutas de los libros.
+#' @param config configuración, como la entrega [read_tournament_config()].
+#' @return un data frame con `path`, `sheet`, `title`, `date` y `row` (fila en la
+#'   configuración).
+#' @keywords internal
+tournament_sheets <- function(paths, config = read_tournament_config("")) {
+  res <- do.call(rbind, lapply(paths, function(path) {
+    listed <- config[config$file == basename(path), ]
+    sheets <- if (nrow(listed)) listed$sheet else readxl::excel_sheets(path)
+    # las filas sin `file` valen para cualquier libro
+    conf <- if (nrow(listed)) listed else config[!nzchar(config$file), ]
+    i <- match(sheets, conf$sheet)
+    data.frame(path = path, sheet = sheets, title = conf$title[i], date = conf$date[i],
+               row = match(paste(basename(path), sheets), paste(config$file, config$sheet)),
+               stringsAsFactors = FALSE)
+  }))
+  if (anyDuplicated(res$sheet)) {
+    stop("Hay hojas con el mismo nombre en distintos libros de torneos: ",
+         paste(unique(res$sheet[duplicated(res$sheet)]), collapse = ", "), call. = FALSE)
+  }
+  res
+}
+
+#' Leer todos los torneos
+#'
+#' @param paths rutas de uno o más libros de Excel.
+#' @param sheets hojas que se leen; por defecto, las que indica [tournament_sheets()].
+#' @inheritParams tournament_sheets
+#' @inheritParams read_tournament_table
+#' @return las partidas de todas las hojas, ordenadas por la fecha del torneo, con la
+#'   columna `sheet_order`.
+#' @keywords internal
+read_all_tournaments <- function(paths, sheets = NULL, config = read_tournament_config(""),
+                                 name_fixes = new_name_fixes()) {
+  s <- tournament_sheets(paths, config)
+  if (!is.null(sheets)) s <- s[s$sheet %in% sheets, ]
+  res <- lapply(seq_len(nrow(s)), function(k) {
+    read_opengotha_sheet(s$path[k], s$sheet[k], s$title[k], s$date[k], name_fixes)
+  })
+  found <- !vapply(res, is.null, logical(1))
+  res <- res[found]
+  first <- do.call(c, lapply(res, function(g) g$date[1]))
+  res <- res[order(first, s$row[found], seq_along(res))]
   out <- do.call(rbind, res)
-  out$sheet_order <- match(out$sheet, sheets)
+  out$sheet_order <- match(out$sheet, unique(out$sheet))
   rownames(out) <- NULL
   out
 }
 
-#' Nombres que aparecen en un libro de torneos
+#' Nombres que aparecen en los torneos
 #'
-#' @inheritParams read_opengotha_sheet
-#' @return los nombres distintos de todas las hojas.
+#' @inheritParams read_all_tournaments
+#' @return los nombres distintos de todas las hojas, con el atributo `full`: un
+#'   vector con `Nombre Apellido` para los nombres cuya división se conoce.
 #' @keywords internal
-tournament_names_in <- function(path) {
-  raw_names <- lapply(readxl::excel_sheets(path), function(s) {
-    raw <- suppressMessages(readxl::read_excel(path, sheet = s, col_names = FALSE,
-                                               col_types = "text", .name_repair = "minimal"))
-    raw <- as.matrix(raw)
-    hdr <- which(raw[, 1] == "Num")[1]
-    nc <- which(raw[hdr, ] == "Name")[1]
-    nm <- raw[(hdr + 1):nrow(raw), c(1, nc)]
-    nm <- nm[!is.na(suppressWarnings(as.numeric(nm[, 1]))), 2]
-    trimws(nm[!is.na(nm)])
+tournament_names_in <- function(paths, config = read_tournament_config(""),
+                                name_fixes = new_name_fixes()) {
+  s <- tournament_sheets(paths, config)
+  tables <- lapply(seq_len(nrow(s)), function(k) {
+    suppressWarnings(read_tournament_table(s$path[k], s$sheet[k], name_fixes))
   })
-  unique(unlist(raw_names))
+  name <- unlist(lapply(tables, `[[`, "name"))
+  full <- unlist(lapply(tables, `[[`, "full"))
+  full <- full[!is.na(name)]
+  name <- name[!is.na(name)]
+  out <- unique(name)
+  known <- !is.na(full) & !duplicated(name)
+  attr(out, "full") <- stats::setNames(full[known], name[known])
+  out
 }

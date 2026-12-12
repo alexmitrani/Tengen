@@ -68,14 +68,55 @@ combine_ratings_archive <- function(ratings, archive) {
   rbind(ratings, archive[keep, ])
 }
 
+#' Leer las decisiones sobre posibles duplicados
+#'
+#' @param path ruta de `config/duplicates.csv` (opcional), con las columnas `sheet`,
+#'   `round`, `player1`, `player2` (nombres como en el torneo) y, si se quiere,
+#'   `existing_date` (fecha de la fila de la planilla) y `decision` (`duplicate`,
+#'   por defecto, o `distinct`).
+#' @return un data frame con esas columnas; sin filas si el archivo no existe.
+#' @keywords internal
+read_duplicates <- function(path) {
+  empty <- data.frame(sheet = character(), round = integer(), player1 = character(),
+                      player2 = character(), existing_date = as.Date(character()),
+                      decision = character(), stringsAsFactors = FALSE)
+  if (!file.exists(path)) return(empty)
+  d <- utils::read.csv(path, colClasses = "character", fileEncoding = "UTF-8-BOM",
+                       strip.white = TRUE, check.names = FALSE)
+  if (!all(c("sheet", "round", "player1", "player2") %in% names(d))) {
+    stop("El archivo ", path, " debe tener las columnas 'sheet', 'round', 'player1' y 'player2'.",
+         call. = FALSE)
+  }
+  if (nrow(d) == 0) return(empty)
+  if (is.null(d$existing_date)) d$existing_date <- ""
+  if (is.null(d$decision)) d$decision <- ""
+  d$decision[!nzchar(d$decision)] <- "duplicate"
+  if (any(!d$decision %in% c("duplicate", "distinct"))) {
+    stop("En ", path, " la columna 'decision' debe ser 'duplicate' o 'distinct'.", call. = FALSE)
+  }
+  date <- as.Date(d$existing_date, format = "%Y-%m-%d")
+  if (any(nzchar(d$existing_date) & is.na(date))) {
+    stop("En ", path, " la columna 'existing_date' debe tener fechas aaaa-mm-dd.", call. = FALSE)
+  }
+  data.frame(sheet = d$sheet, round = as.integer(d$round), player1 = d$player1, player2 = d$player2,
+             existing_date = date, decision = d$decision, stringsAsFactors = FALSE)
+}
+
+#' Días en que la etiqueta de un torneo identifica sus partidas
+#'
+#' Desde 90 días antes del torneo (la fecha de la hoja puede ser la de exportación,
+#' posterior al juego) hasta 300 días después, antes de la edición siguiente.
+#' @keywords internal
+TAG_WINDOW <- c(-90, 300)
+
 #' Nombres de las partidas de torneo nuevas
 #'
 #' @inheritParams merge_tournament_games
 #' @return los nombres (negras y blancas, uno por uso) de las partidas que se
 #'   agregarían.
 #' @keywords internal
-new_tournament_names <- function(ratings, games, lookup) {
-  res <- merge_tournament_games(ratings, games, lookup)
+new_tournament_names <- function(ratings, games, lookup, duplicates = NULL) {
+  res <- merge_tournament_games(ratings, games, lookup, duplicates)
   new <- games[res$report$status == "new", ]
   c(new$black_name, new$white_name)
 }
@@ -93,14 +134,18 @@ tournament_tag <- function(title) {
 #'
 #' Una partida ya registrada (mismo par de personas y mismo ganador, con la etiqueta
 #' del torneo o en el mismo día) no se agrega. Una partida con la misma etiqueta y
-#' otro ganador se marca como `conflict` y tampoco se agrega.
+#' otro ganador se marca como `conflict` y tampoco se agrega. La etiqueta solo vale
+#' para filas fechadas cerca del torneo ([TAG_WINDOW]), para no confundir las
+#' ediciones de años distintos. Las decisiones de `duplicates` mandan.
 #'
 #' @inheritParams ratings_excluded_rows
 #' @param games partidas de torneo, como las entrega [read_all_tournaments()].
+#' @param duplicates decisiones de la persona usuaria, como las entrega
+#'   [read_duplicates()].
 #' @return una lista con `new_rows` (filas nuevas, con el formato de la planilla) y
 #'   `report` (el estado de cada partida de torneo).
 #' @keywords internal
-merge_tournament_games <- function(ratings, games, lookup) {
+merge_tournament_games <- function(ratings, games, lookup, duplicates = NULL) {
   id_of <- function(x, source) {
     l <- lookup[lookup$source == source, ]
     l$player_id[match(trimws(x), l$name_variant)]
@@ -124,15 +169,54 @@ merge_tournament_games <- function(ratings, games, lookup) {
   g_white_name <- resolve_names(games$white_name, "tournament", lookup)
 
   status <- character(nrow(games)); reason <- character(nrow(games)); match_row <- integer(nrow(games))
-  for (i in seq_len(nrow(games))) {
-    if (g_excl[i]) { status[i] <- "excluded"; reason[i] <- "player with a single name and too few games"; next }
-    same_pair <- !is.na(r_black) & !is.na(r_white) & !used &
+  rows_of_pair <- function(i) {
+    !is.na(r_black) & !is.na(r_white) &
       ((r_black == g_black[i] & r_white == g_white[i]) | (r_black == g_white[i] & r_white == g_black[i]))
+  }
+
+  # primero las decisiones de la persona usuaria, que reservan sus filas
+  distinct_days <- vector("list", nrow(games))
+  any_day <- logical(nrow(games))
+  for (k in seq_len(NROW(duplicates))) {
+    d <- duplicates[k, ]
+    i <- which(games$sheet == d$sheet & games$round == d$round &
+                 ((games$black_name == d$player1 & games$white_name == d$player2) |
+                    (games$black_name == d$player2 & games$white_name == d$player1)))
+    if (length(i) == 0) {
+      if (d$sheet %in% games$sheet) {
+        warning(sprintf("duplicates.csv: game not found: %s R%d %s - %s", d$sheet, d$round,
+                        d$player1, d$player2), call. = FALSE)
+      }
+      next
+    }
+    i <- i[1]
+    if (d$decision == "distinct") {
+      if (is.na(d$existing_date)) any_day[i] <- TRUE
+      else distinct_days[[i]] <- c(distinct_days[[i]], as.numeric(d$existing_date))
+    } else if (!g_excl[i]) {
+      status[i] <- "duplicate"; reason[i] <- "confirmed by user"
+      if (!is.na(d$existing_date)) {
+        cand <- which(rows_of_pair(i) & !used & r_day == d$existing_date)
+        if (length(cand)) {
+          cand <- cand[order(!(!is.na(r_winner[cand]) & r_winner[cand] == g_winner[i]))]
+          match_row[i] <- cand[1]; used[cand[1]] <- TRUE
+        }
+      }
+    }
+  }
+
+  for (i in seq_len(nrow(games))) {
+    if (status[i] != "") next
+    if (g_excl[i]) { status[i] <- "excluded"; reason[i] <- "player with a single name and too few games"; next }
+    same_pair <- rows_of_pair(i) & !used
     tkey <- normalize_name(games$title[i])
     has_title <- grepl(tkey, r_comment, fixed = TRUE)
     has_round <- grepl(paste0("\\br", games$round[i], "\\b"), r_comment)
     no_round <- !grepl("\\br[0-9]+\\b", r_comment)
-    tag <- has_title & (has_round | no_round)
+    days <- as.numeric(r_day - games$date[i])
+    tag <- has_title & (has_round | no_round) & !is.na(days) & days >= TAG_WINDOW[1] & days < TAG_WINDOW[2]
+    # filas que la persona usuaria marcó como otra partida
+    same_pair <- same_pair & (tag | !(any_day[i] | as.numeric(r_day) %in% distinct_days[[i]]))
     same_day <- r_day == games$date[i]
     same_winner <- !is.na(r_winner) & r_winner == g_winner[i]
     cand <- which(same_pair & same_winner & (tag | same_day))
@@ -147,7 +231,7 @@ merge_tournament_games <- function(ratings, games, lookup) {
     } else status[i] <- "new"
   }
 
-  report <- data.frame(sheet = games$sheet, round = games$round, date = games$date,
+  report <- data.frame(sheet = games$sheet, title = games$title, round = games$round, date = games$date,
                        black = g_black_name, white = g_white_name, winner = games$winner,
                        status = status, reason = reason,
                        existing_row = ifelse(match_row == 0, NA, match_row + 1L), # +1: header row in sheet
@@ -204,4 +288,77 @@ write_ratings_workbook <- function(df, path) {
                      rows = seq_len(nrow(out)) + 1, cols = 1, gridExpand = TRUE)
   openxlsx::setColWidths(wb, RATINGS_SHEET, cols = 1:8, widths = c(20, 25, 25, 25, 12, 10, 12, 45))
   openxlsx::saveWorkbook(wb, path, overwrite = TRUE)
+}
+
+#' Candidatas a partida duplicada
+#'
+#' @inheritParams merge_tournament_games
+#' @param window_days diferencia máxima en días entre el torneo y la fila.
+#' @return la tabla que escribe [find_duplicate_games()].
+#' @keywords internal
+possible_duplicates <- function(ratings, games, lookup, duplicates = NULL, window_days = 21) {
+  report <- suppressWarnings(merge_tournament_games(ratings, games, lookup, duplicates))$report
+  id_of <- function(x, source) {
+    l <- lookup[lookup$source == source, ]
+    l$player_id[match(trimws(x), l$name_variant)]
+  }
+  rb <- id_of(ratings[[3]], "ratings")
+  rw <- id_of(ratings[[4]], "ratings")
+  r_winner <- ifelse(ratings[[7]] == "Negro", rb, rw)
+  r_day <- as.Date(ratings[[1]])
+  r_tag <- normalize_name(ifelse(is.na(ratings[[8]]), "", ratings[[8]]))
+  gb <- id_of(games$black_name, "tournament")
+  gw <- id_of(games$white_name, "tournament")
+  g_winner <- ifelse(games$winner == "Negro", gb, gw)
+  taken <- report$existing_row[!is.na(report$existing_row)] - 1L
+  editions <- unique(games[, c("title", "date")])
+
+  res <- do.call(rbind, lapply(which(report$status == "new"), function(i) {
+    k <- which(((rb == gb[i] & rw == gw[i]) | (rb == gw[i] & rw == gb[i])) &
+                 abs(as.numeric(r_day - games$date[i])) <= window_days)
+    k <- setdiff(k, taken)
+    # las filas con la etiqueta de otro torneo jugado en esos días no son candidatas
+    own <- grepl(normalize_name(games$title[i]), r_tag[k], fixed = TRUE)
+    foreign <- vapply(k, function(x) {
+      near <- editions$title[editions$title != games$title[i] &
+                               abs(as.numeric(editions$date - r_day[x])) <= 3]
+      any(vapply(normalize_name(near), grepl, logical(1), x = r_tag[x], fixed = TRUE))
+    }, logical(1))
+    k <- k[own | !foreign]
+    for (d in which(duplicates$decision == "distinct" & duplicates$sheet == games$sheet[i] &
+                      duplicates$round == games$round[i])) {
+      if (all(c(games$black_name[i], games$white_name[i]) %in%
+              c(duplicates$player1[d], duplicates$player2[d]))) {
+        day <- duplicates$existing_date[d]
+        k <- if (is.na(day)) integer() else k[r_day[k] != day]
+      }
+    }
+    if (!length(k)) return(NULL)
+    data.frame(game = i, sheet = games$sheet[i], round = games$round[i], date = games$date[i],
+               player1 = games$black_name[i], player2 = games$white_name[i], board = games$board[i],
+               row = k, existing_date = r_day[k], days = as.numeric(r_day[k] - games$date[i]),
+               same_winner = r_winner[k] == g_winner[i], same_board = ratings[[5]][k] == games$board[i],
+               comment = ifelse(is.na(ratings[[8]][k]), "", ratings[[8]][k]), stringsAsFactors = FALSE)
+  }))
+  columns <- c("suggestion", "sheet", "round", "date", "player1", "player2", "board",
+               "existing_date", "days", "same_winner", "same_board", "comment")
+  if (is.null(res)) {
+    return(stats::setNames(data.frame(matrix(character(), 0, length(columns))), columns))
+  }
+  # cada fila de la planilla corresponde a lo más a una partida: primero las claras
+  clear <- res$same_winner & res$same_board & abs(res$days) <= 1
+  res$suggestion <- ifelse(clear, "duplicate", "review")
+  res <- res[order(!clear, !res$same_winner, !res$same_board, abs(res$days), res$game), ]
+  keep <- logical(nrow(res))
+  rows <- games_done <- integer()
+  for (n in seq_len(nrow(res))) {
+    if (res$row[n] %in% rows || res$game[n] %in% games_done) next
+    keep[n] <- TRUE
+    rows <- c(rows, res$row[n])
+    games_done <- c(games_done, res$game[n])
+  }
+  res <- res[keep, ]
+  res <- res[order(res$suggestion, res$date, res$sheet, res$round), columns]
+  rownames(res) <- NULL
+  res
 }

@@ -14,6 +14,8 @@ vector en formato \verb{Nombre Apellido}.
 }
 \description{
 OpenGotha escribe \verb{APELLIDO NOMBRE}. Se considera que la primera palabra es el
-apellido.
+apellido; si es una partícula (\code{de}, \code{del}, \code{la}, \code{van}, \code{san}, ...), el
+apellido incluye las palabras siguientes hasta la primera que no lo sea, dejando
+siempre al menos una palabra como nombre.
 }
 \keyword{internal}

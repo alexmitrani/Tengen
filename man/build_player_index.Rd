@@ -12,7 +12,8 @@ build_player_index(
   renames = NULL,
   tournament_games = NULL,
   min_games = MIN_GAMES_ONE_NAME,
-  name_fixes = character()
+  name_fixes = character(),
+  full_names = NULL
 )
 }
 \arguments{
@@ -36,6 +37,9 @@ identificador no cambie.}
 
 \item{name_fixes}{vector de caracteres con nombres: correcciones normalizadas,
 como las que entrega \code{\link[=normalize_name_fixes]{normalize_name_fixes()}}.}
+
+\item{full_names}{vector con \verb{Nombre Apellido} para los nombres de torneo cuya
+división se conoce; sus nombres son los nombres de torneo.}
 }
 \value{
 una lista con los data frames \code{index}, \code{lookup}, \code{decisions}, \code{renames}

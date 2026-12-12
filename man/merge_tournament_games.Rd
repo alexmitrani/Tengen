@@ -4,7 +4,7 @@
 \alias{merge_tournament_games}
 \title{Agregar partidas de torneo a las partidas}
 \usage{
-merge_tournament_games(ratings, games, lookup)
+merge_tournament_games(ratings, games, lookup, duplicates = NULL)
 }
 \arguments{
 \item{ratings}{data frame con las 8 columnas de la planilla de partidas.}
@@ -12,6 +12,9 @@ merge_tournament_games(ratings, games, lookup)
 \item{games}{partidas de torneo, como las entrega \code{\link[=read_all_tournaments]{read_all_tournaments()}}.}
 
 \item{lookup}{tabla \code{lookup} del índice de jugadores.}
+
+\item{duplicates}{decisiones de la persona usuaria, como las entrega
+\code{\link[=read_duplicates]{read_duplicates()}}.}
 }
 \value{
 una lista con \code{new_rows} (filas nuevas, con el formato de la planilla) y
@@ -20,6 +23,8 @@ una lista con \code{new_rows} (filas nuevas, con el formato de la planilla) y
 \description{
 Una partida ya registrada (mismo par de personas y mismo ganador, con la etiqueta
 del torneo o en el mismo día) no se agrega. Una partida con la misma etiqueta y
-otro ganador se marca como \code{conflict} y tampoco se agrega.
+otro ganador se marca como \code{conflict} y tampoco se agrega. La etiqueta solo vale
+para filas fechadas cerca del torneo (\link{TAG_WINDOW}), para no confundir las
+ediciones de años distintos. Las decisiones de \code{duplicates} mandan.
 }
 \keyword{internal}

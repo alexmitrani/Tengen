@@ -4,12 +4,23 @@
 \alias{read_opengotha_sheet}
 \title{Leer una hoja de torneo}
 \usage{
-read_opengotha_sheet(path, sheet)
+read_opengotha_sheet(
+  path,
+  sheet,
+  title = NA_character_,
+  date = as.Date(NA),
+  name_fixes = new_name_fixes()
+)
 }
 \arguments{
 \item{path}{ruta del libro de Excel.}
 
 \item{sheet}{nombre de la hoja.}
+
+\item{title, date}{título y fecha del torneo; si son \code{NA} se toman de la hoja (la
+celda A1, o el nombre de la hoja si no hay título; la fecha bajo \code{OpenGotha}).}
+
+\item{name_fixes}{data frame con las columnas \code{variant} y \code{canonical}.}
 }
 \value{
 un data frame con una fila por partida, o \code{NULL} si no hay partidas.

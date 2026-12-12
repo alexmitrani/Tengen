@@ -7,11 +7,23 @@
 #' @param ratings_file nombre, dentro de `data/`, de la copia en Excel de la
 #'   Google Sheet. Con `NULL` se usa la que exista con alguno de los nombres que
 #'   Google le da (en inglés o en español); si están las dos, hay que indicarlo.
-#' @param tournaments_file nombre, dentro de `data/`, del libro de torneos.
+#' @param tournaments_file uno o más libros de torneos: rutas absolutas, o relativas
+#'   a `data/` o a `root`. Con `NULL` se usan los de la columna `file` de
+#'   `config/tournaments.csv` y, si no hay, `Torneos CMM 2026.xlsx`.
 #' @return una lista con las rutas.
 #' @keywords internal
-tengen_paths <- function(root = ".", ratings_file = NULL,
-                         tournaments_file = "Torneos CMM 2026.xlsx") {
+tengen_paths <- function(root = ".", ratings_file = NULL, tournaments_file = NULL) {
+  config <- file.path(root, "config", "tournaments.csv")
+  if (is.null(tournaments_file)) {
+    files <- unique(read_tournament_config(config)$file)
+    files <- files[nzchar(files)]
+    tournaments_file <- if (length(files)) files else "Torneos CMM 2026.xlsx"
+  }
+  locate <- function(f) {
+    if (grepl("^([A-Za-z]:|/|~|\\\\)", f)) return(f)
+    in_data <- file.path(root, "data", f)
+    if (!file.exists(in_data) && file.exists(file.path(root, f))) file.path(root, f) else in_data
+  }
   base <- "Club Tengen de Go - Registro de Partidas "
   # el archivo de salida tiene siempre el mismo nombre, para que la proteccion
   # contra descargas antiguas compare con la salida anterior
@@ -29,7 +41,10 @@ tengen_paths <- function(root = ".", ratings_file = NULL,
   out <- function(f) file.path(root, "outputs", f)
   list(
     ratings = file.path(root, "data", ratings_file),
-    tournaments = file.path(root, "data", tournaments_file),
+    tournaments = vapply(tournaments_file, locate, character(1), USE.NAMES = FALSE),
+    tournaments_config = config,
+    duplicates = file.path(root, "config", "duplicates.csv"),
+    duplicates_report = out("posibles_duplicados.csv"),
     name_fixes = file.path(root, "config", "name_fixes.csv"),
     outputs_dir = file.path(root, "outputs"),
     index = out("player_index.xlsx"),
@@ -68,8 +83,7 @@ check_inputs <- function(...) {
 #' update_player_index("ruta/a/Tengen-Go")
 #' }
 #' @export
-update_player_index <- function(root = ".", ratings_file = NULL,
-                                tournaments_file = "Torneos CMM 2026.xlsx") {
+update_player_index <- function(root = ".", ratings_file = NULL, tournaments_file = NULL) {
   paths <- tengen_paths(root, ratings_file, tournaments_file)
   check_inputs(paths$ratings, paths$tournaments)
   fixes <- normalize_name_fixes(read_name_fixes(paths$name_fixes))
@@ -78,8 +92,12 @@ update_player_index <- function(root = ".", ratings_file = NULL,
   if (file.exists(paths$archive)) {
     ratings <- combine_ratings_archive(ratings, read_ratings(paths$archive))
   }
-  games <- read_all_tournaments(paths$tournaments)
-  t_names <- tournament_names_in(paths$tournaments)
+  name_table <- read_name_fixes(paths$name_fixes)
+  config <- read_tournament_config(paths$tournaments_config)
+  games <- read_all_tournaments(paths$tournaments, config = config, name_fixes = name_table)
+  t_names <- tournament_names_in(paths$tournaments, config, name_table)
+  t_full <- attr(t_names, "full")
+  duplicates <- read_duplicates(paths$duplicates)
 
   # se mantienen los identificadores, decisiones y cambios de nombre anteriores
   prior <- list(lookup = NULL, decisions = NULL, renames = NULL)
@@ -94,10 +112,13 @@ update_player_index <- function(root = ".", ratings_file = NULL,
   # saber qué partidas de torneo son nuevas. La segunda cuenta las partidas de
   # cada jugador y excluye a quienes tienen un solo nombre y pocas partidas.
   pass1 <- build_player_index(r_names, t_names, prior$lookup, prior$decisions, prior$renames,
-                              min_games = 0, name_fixes = fixes)
-  t_games <- new_tournament_names(ratings, games, pass1$lookup)
-  res <- build_player_index(r_names, t_names, pass1$lookup, prior$decisions, prior$renames,
-                            tournament_games = t_games, name_fixes = fixes)
+                              min_games = 0, name_fixes = fixes, full_names = t_full)
+  # import_tournaments() avisa de las filas de duplicates.csv sin partida
+  t_games <- suppressWarnings(new_tournament_names(ratings, games, pass1$lookup, duplicates))
+  # las decisiones de la primera pasada ya tienen anotadas las que no se pudieron aplicar
+  decisions <- if (is.null(prior$decisions)) NULL else pass1$decisions
+  res <- build_player_index(r_names, t_names, pass1$lookup, decisions, prior$renames,
+                            tournament_games = t_games, name_fixes = fixes, full_names = t_full)
 
   dir.create(paths$outputs_dir, showWarnings = FALSE)
   wb <- openxlsx::createWorkbook()
@@ -141,8 +162,7 @@ update_player_index <- function(root = ".", ratings_file = NULL,
 #' import_tournaments("ruta/a/Tengen-Go")
 #' }
 #' @export
-import_tournaments <- function(root = ".", ratings_file = NULL,
-                               tournaments_file = "Torneos CMM 2026.xlsx",
+import_tournaments <- function(root = ".", ratings_file = NULL, tournaments_file = NULL,
                                allow_unresolved = FALSE, force = FALSE) {
   paths <- tengen_paths(root, ratings_file, tournaments_file)
   if (!file.exists(paths$index)) stop("Run update_player_index() first.", call. = FALSE)
@@ -178,7 +198,9 @@ import_tournaments <- function(root = ".", ratings_file = NULL,
     ratings <- combine_ratings_archive(ratings, read_ratings(paths$archive))
   }
   n_archive <- nrow(ratings) - n_input
-  games <- read_all_tournaments(paths$tournaments)
+  games <- read_all_tournaments(paths$tournaments,
+                                config = read_tournament_config(paths$tournaments_config),
+                                name_fixes = read_name_fixes(paths$name_fixes))
 
   # jugadores que todavia esperan una decision
   pending <- index[index$needs_review %in% c(TRUE, "TRUE"), ]
@@ -191,7 +213,7 @@ import_tournaments <- function(root = ".", ratings_file = NULL,
                  nrow(pending), paths$index, paste(pending$recommended_name, collapse = ", ")), call. = FALSE)
   }
 
-  res <- merge_tournament_games(ratings, games, lookup)
+  res <- merge_tournament_games(ratings, games, lookup, read_duplicates(paths$duplicates))
   drop <- ratings_excluded_rows(ratings, lookup)
   dropped <- ratings[drop, ]                      # nombres originales, se guardan en el archivo
   old <- apply_recommended_names(ratings[!drop, ], lookup)
@@ -295,4 +317,44 @@ report_new_players <- function(root = ".", ratings_file = NULL) {
   res <- res[order(res$status, -res$games, res$name), ]
   rownames(res) <- NULL
   res
+}
+
+#' Buscar partidas de torneo que pueden estar ya registradas
+#'
+#' Algunas partidas se ingresan en la planilla días o meses después, sin la etiqueta
+#' del torneo. Entre las partidas de torneo que [import_tournaments()] agregaría,
+#' busca filas de la planilla del mismo par de personas a no más de `window_days`
+#' días, y escribe `outputs/posibles_duplicados.csv`. Quien usa la función decide y
+#' anota en `config/duplicates.csv` las filas que correspondan, con la columna
+#' `decision` en `duplicate` (ya registrada) o `distinct` (otra partida). Antes hay
+#' que ejecutar [update_player_index()].
+#'
+#' @inheritParams tengen_paths
+#' @param window_days diferencia máxima en días entre el torneo y la fila.
+#' @return de forma invisible, la tabla escrita: una fila por candidata, con
+#'   `suggestion` (`duplicate`: mismo ganador y tablero, hasta 1 día; `review`:
+#'   revisar).
+#' @examples
+#' \dontrun{
+#' find_duplicate_games("ruta/a/Tengen-Go")
+#' }
+#' @export
+find_duplicate_games <- function(root = ".", ratings_file = NULL, tournaments_file = NULL,
+                                 window_days = 21) {
+  paths <- tengen_paths(root, ratings_file, tournaments_file)
+  if (!file.exists(paths$index)) stop("Run update_player_index() first.", call. = FALSE)
+  check_inputs(paths$ratings, paths$tournaments)
+  ratings <- read_ratings(paths$ratings)
+  if (file.exists(paths$archive)) {
+    ratings <- combine_ratings_archive(ratings, read_ratings(paths$archive))
+  }
+  games <- read_all_tournaments(paths$tournaments,
+                                config = read_tournament_config(paths$tournaments_config),
+                                name_fixes = read_name_fixes(paths$name_fixes))
+  lookup <- as.data.frame(readxl::read_excel(paths$index, sheet = "lookup", col_types = "text"))
+  res <- possible_duplicates(ratings, games, lookup, read_duplicates(paths$duplicates), window_days)
+  dir.create(paths$outputs_dir, showWarnings = FALSE)
+  utils::write.csv(res, paths$duplicates_report, row.names = FALSE, fileEncoding = "UTF-8")
+  cat(sprintf("%d possible duplicates written to %s.\n", nrow(res), paths$duplicates_report))
+  invisible(res)
 }

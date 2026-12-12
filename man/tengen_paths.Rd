@@ -4,11 +4,7 @@
 \alias{tengen_paths}
 \title{Rutas de los archivos de trabajo}
 \usage{
-tengen_paths(
-  root = ".",
-  ratings_file = NULL,
-  tournaments_file = "Torneos CMM 2026.xlsx"
-)
+tengen_paths(root = ".", ratings_file = NULL, tournaments_file = NULL)
 }
 \arguments{
 \item{root}{carpeta de los datos (con las carpetas \verb{data/}, \verb{outputs/} y
@@ -18,7 +14,9 @@ tengen_paths(
 Google Sheet. Con \code{NULL} se usa la que exista con alguno de los nombres que
 Google le da (en inglés o en español); si están las dos, hay que indicarlo.}
 
-\item{tournaments_file}{nombre, dentro de \verb{data/}, del libro de torneos.}
+\item{tournaments_file}{uno o más libros de torneos: rutas absolutas, o relativas
+a \verb{data/} o a \code{root}. Con \code{NULL} se usan los de la columna \code{file} de
+\code{config/tournaments.csv} y, si no hay, \verb{Torneos CMM 2026.xlsx}.}
 }
 \value{
 una lista con las rutas.

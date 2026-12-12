@@ -2,17 +2,26 @@
 % Please edit documentation in R/import_opengotha.R
 \name{tournament_names_in}
 \alias{tournament_names_in}
-\title{Nombres que aparecen en un libro de torneos}
+\title{Nombres que aparecen en los torneos}
 \usage{
-tournament_names_in(path)
+tournament_names_in(
+  paths,
+  config = read_tournament_config(""),
+  name_fixes = new_name_fixes()
+)
 }
 \arguments{
-\item{path}{ruta del libro de Excel.}
+\item{paths}{rutas de uno o más libros de Excel.}
+
+\item{config}{configuración, como la entrega \code{\link[=read_tournament_config]{read_tournament_config()}}.}
+
+\item{name_fixes}{data frame con las columnas \code{variant} y \code{canonical}.}
 }
 \value{
-los nombres distintos de todas las hojas.
+los nombres distintos de todas las hojas, con el atributo \code{full}: un
+vector con \verb{Nombre Apellido} para los nombres cuya división se conoce.
 }
 \description{
-Nombres que aparecen en un libro de torneos
+Nombres que aparecen en los torneos
 }
 \keyword{internal}

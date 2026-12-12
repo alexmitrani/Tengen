@@ -147,15 +147,27 @@ Las funciones trabajan sobre una carpeta de datos (el repositorio privado `Tenge
 ```
 Tengen-Go/
   config/name_fixes.csv     correcciones de nombres
+  config/tournaments.csv    libros, hojas, títulos y fechas de los torneos (opcional)
+  config/duplicates.csv     decisiones sobre partidas ya registradas (opcional)
   data/                     archivos de entrada (solo lectura)
   outputs/                  archivos que escriben las funciones
 ```
 
 Su primer argumento, `root`, es la ruta de esa carpeta; por defecto es la carpeta de trabajo. La versión del paquete es la del archivo `DESCRIPTION` (`packageVersion("Tengen")`).
 
-### Formato esperado del archivo de torneos
+### Formato esperado de los torneos
 
-Un libro de Excel con **una hoja por torneo**. En cada hoja: celda A1 = título del torneo; una fila de encabezado cuya primera celda es `Num` con las columnas `Name` y `R 1`, `R 2`, ...; una fila por jugador (`Name` = `APELLIDO NOMBRE`); y, debajo de la tabla, una celda que empieza con `OpenGotha` y **justo debajo de ella la fecha del torneo** (p. ej. `24/01/2026 18:32:00`). Si falta la fecha, la función se detiene con un mensaje. Cada celda de resultado es `N+` (ganó contra el jugador N) o `N-` (perdió), con `/b0` o `/w0` opcional (jugó con negras o blancas; el número es el handicap). `0+`/`0-` (descanso, *bye*) se ignora. Si no se conoce el color se asume que quien ganó jugó con blancas. El tamaño del tablero se toma del nombre de la hoja o del título (`9x9`, `13x13`, `19x19`); si no aparece se asume 19 x 19.
+Uno o más libros de Excel con **una hoja por torneo**. En cada hoja: una fila de encabezado cuya primera celda es `Num`, con las columnas de nombres y `R 1`, `R 2`, ...; y una fila por jugador. Los nombres van en `Name` (`APELLIDO NOMBRE`, como los escribe OpenGotha) o en dos columnas, `Nombre` y `Apellido`, que tienen prioridad. Cada celda de resultado es `N+` (ganó contra el jugador N) o `N-` (perdió), con `/b0` o `/w0` opcional (jugó con negras o blancas; el número es el handicap). `0+`, `0-` y `0=` (ronda sin partida) se ignoran. Si no se conoce el color se asume que quien ganó jugó con blancas. El tamaño del tablero se toma del nombre de la hoja o del título (`9x9`, `13x13`, `19x19`); si no aparece se asume 19 x 19.
+
+OpenGotha escribe además el título en la celda A1 y, debajo de la tabla, una celda que empieza con `OpenGotha` con la fecha **justo debajo** (p. ej. `24/01/2026 18:32:00`). Esa fecha puede ser la de exportación, o faltar: se puede indicar la correcta en `config/tournaments.csv`. Las hojas vacías se omiten con un aviso.
+
+### Configuración de los torneos
+
+`config/tournaments.csv` es opcional, con las columnas `file` (nombre del libro), `sheet`, `title` y `date` (`aaaa-mm-dd`); solo `sheet` es obligatoria. `title` y `date` mandan sobre lo que diga la hoja. De un libro que figura en `file` se leen **solo** las hojas listadas. Sin el argumento `tournaments_file`, las funciones usan los libros de la columna `file` y, si no hay, `Torneos CMM 2026.xlsx`. Un libro se indica con su ruta absoluta, o relativa a `data/` o a la carpeta de los datos.
+
+### Partidas ya registradas
+
+Una partida de torneo no se agrega si la planilla tiene una del mismo par de personas y ganador el mismo día, o con la etiqueta `Torneo <título> R<n>` en una fila fechada entre 90 días antes y 300 días después del torneo. Las que se ingresaron otro día y sin etiqueta se buscan con `find_duplicate_games()`, que escribe `outputs/posibles_duplicados.csv`. La decisión se anota en `config/duplicates.csv`, con las columnas `sheet`, `round`, `player1`, `player2` (como en el listado), `existing_date` (`aaaa-mm-dd`) y `decision`: `duplicate` (ya registrada; es el valor por defecto) o `distinct` (es otra partida).
 
 ### Correcciones de nombres
 
@@ -163,7 +175,7 @@ Un libro de Excel con **una hoja por torneo**. En cada hoja: celda A1 = título 
 
 ### Procedimiento
 
-1. Dejar los archivos en `data/`: la copia en Excel de la Google Sheet y el libro de torneos. La copia de la planilla puede tener el nombre en inglés (`Club Tengen de Go - Registro de Partidas (Responses).xlsx`) o en español (`... (Respuestas).xlsx`). Si están las dos, la función se detiene: dejar solo la vigente o indicar cuál usar con `ratings_file`. El nombre del libro de torneos se indica con `tournaments_file` (por defecto `Torneos CMM 2026.xlsx`).
+1. Dejar los archivos en `data/`: la copia en Excel de la Google Sheet y los libros de torneos. La copia de la planilla puede tener el nombre en inglés (`Club Tengen de Go - Registro de Partidas (Responses).xlsx`) o en español (`... (Respuestas).xlsx`). Si están las dos, la función se detiene: dejar solo la vigente o indicar cuál usar con `ratings_file`. Los libros de torneos se indican en `config/tournaments.csv` o con `tournaments_file`.
 2. **Construir el índice de jugadores:** `update_player_index()`. Crea/actualiza `outputs/player_index.xlsx` con las hojas:
    - `index`: un jugador por fila (solo jugadores incluidos, ver la regla de los dos nombres), con `player_id` estable (P001...), los nombres usados en las partidas (`ratings_names`), los nombres en los torneos (`tournament_names`), el `recommended_name` (formato NOMBRE APELLIDO), el estado (`ratings_only`, `tournament_only`, `linked`) `needs_review`, `needs_surname` y las cantidades de partidas (`n_games_ratings`, `n_games_tournament` = partidas de torneo que todavía no están en las partidas, `n_games_total`).
    - `excluded`: jugadores excluidos por la regla de los dos nombres (ver abajo), con su `player_id` y cantidad de partidas.
@@ -171,14 +183,18 @@ Un libro de Excel con **una hoja por torneo**. En cada hoja: celda A1 = título 
    - `renames`: para cambiar el nombre recomendado de un jugador (por ejemplo, agregar el apellido o las tildes), escribir `new_name` en formato NOMBRE APELLIDO en la fila del jugador y volver a ejecutar la función. Se agrega automáticamente una fila vacía para cada jugador cuyo nombre recomendado tiene una sola palabra (columna `needs_surname` de `index`), ordenados por cantidad de partidas (`n_games_total`); las filas se conservan al volver a ejecutar. Un cambio de nombre **no une** jugadores.
    - **Dos filas para la misma persona:** si el mismo jugador aparece con dos `player_id`, agregar una fila en `decisions` con `source` (`ratings` o `tournament`, según dónde aparece el nombre), `name_variant` (uno de sus nombres) y en `merge_into` el `player_id` del otro. Se conserva el `player_id` menor. Orden recomendado: primero unir duplicados (`decisions`), después poner apellidos (`renames`), después ejecutar `import_tournaments()`, que advierte si hay nombres recomendados sin apellido o dos `player_id` con el mismo nombre.
    - `lookup`: tabla nombre → `player_id` (con la columna `excluded`) que usa `import_tournaments()` (no editar).
-3. **Regla de fusión:** solo se unen automáticamente nombres idénticos salvo tildes/mayúsculas/espacios (Ines = Inés) y las correcciones de `config/name_fixes.csv`. Nombres parecidos (p. ej. Dani y Daniel Quiroga) **no** se unen sin una decisión explícita. Una vez unidos, siguen unidos en las ejecuciones siguientes aunque se borre la decisión o corrección que los unió; para separarlos, agregar en `decisions` una fila con ese nombre (`source`, `name_variant`) y en `distinct_from` el `player_id` del que no es. Los nombres de los torneos se convierten a NOMBRE APELLIDO tomando la primera palabra como apellido (revisar apellidos compuestos en `renames`, p. ej. "Del Valle Ana").
-4. **Agregar los torneos:** `import_tournaments()`. Si quedan jugadores de torneos con coincidencias posibles sin resolver, se detiene y los lista (con `allow_unresolved = TRUE` se tratan como personas distintas). La función:
+3. **Regla de fusión:** solo se unen automáticamente nombres idénticos salvo tildes/mayúsculas/espacios (Ines = Inés) y las correcciones de `config/name_fixes.csv`. Nombres parecidos (p. ej. Dani y Daniel Quiroga) **no** se unen sin una decisión explícita. Una vez unidos, siguen unidos en las ejecuciones siguientes aunque se borre la decisión o corrección que los unió; para separarlos, agregar en `decisions` una fila con ese nombre (`source`, `name_variant`) y en `distinct_from` el `player_id` del que no es. Los nombres de la columna `Name` se convierten a NOMBRE APELLIDO tomando la primera palabra como apellido, junto con las que siguen si es una partícula (`de`, `del`, `la`, `van`, `san`, ...); revisar los demás apellidos compuestos en `renames`.
+   - **Nombre recomendado:** al unir nombres se usa la forma más completa (más palabras; luego más tildes; luego la del torneo). El nombre que una persona ya tiene se conserva, salvo que se le una uno nuevo más completo; para cambiarlo, usar `renames`.
+   - Una decisión que no se puede aplicar se anota en la columna `note` de `decisions` y se avisa solo la primera vez.
+4. **Revisar duplicados:** `find_duplicate_games()` (ver «Partidas ya registradas»).
+5. **Agregar los torneos:** `import_tournaments()`. Si quedan jugadores de torneos con coincidencias posibles sin resolver, se detiene y los lista (con `allow_unresolved = TRUE` se tratan como personas distintas). La función:
    - reemplaza los nombres de las partidas por el nombre recomendado;
    - detecta duplicados: una partida de torneo ya registrada (mismo par de personas y mismo ganador, con el comentario `Torneo <título> R<n>` o en el mismo día) no se agrega;
    - registra como `conflict` (y no agrega) las partidas del mismo torneo con distinto ganador;
    - agrega las partidas nuevas con fecha del torneo, hora desde las 12:00:00 (única para cada partida) y comentario `Torneo <título> R<n>`.
-5. **Resultados** en `outputs/`: `Club Tengen de Go - Registro de Partidas (Responses).xlsx` (misma hoja y columnas que la Google Sheet; reemplazar los datos de la Google Sheet con este contenido) y `tournament_import_report.csv` (estado de cada partida de torneo: `new`, `duplicate`, `conflict`, `excluded`). Revisar el reporte antes de reemplazar los datos. El archivo de salida tiene siempre ese nombre.
-6. Para un torneo futuro: agregar su hoja al libro de torneos y repetir los pasos 1 a 5. Los `player_id` y las decisiones anteriores se conservan. Si después de reemplazar la Google Sheet se vuelve a ejecutar, no se agregan partidas duplicadas.
+6. **Resultados** en `outputs/`: `Club Tengen de Go - Registro de Partidas (Responses).xlsx` (misma hoja y columnas que la Google Sheet; reemplazar los datos de la Google Sheet con este contenido) y `tournament_import_report.csv` (estado de cada partida de torneo: `new`, `duplicate`, `conflict`, `excluded`). Revisar el reporte antes de reemplazar los datos. El archivo de salida tiene siempre ese nombre.
+7. **Resumen:** `summarize_update()` escribe `outputs/AAAAMMDDHHMM_resumen_actualizacion.xlsx` con las partidas por torneo, las personas nuevas y el rating, grado y posición antes y después. Marca los cambios según `z` = cambio de rating / desviación anterior (hasta 1, `normal`; hasta 2, `notable`; más, `inusual`) y los cambios de grado.
+8. Para un torneo futuro: agregar su hoja al libro de torneos (y a `config/tournaments.csv`, si ese libro figura ahí) y repetir los pasos 1 a 7. Los `player_id` y las decisiones anteriores se conservan. Si después de reemplazar la Google Sheet se vuelve a ejecutar, no se agregan partidas duplicadas.
 
 Ejemplo, con la carpeta de trabajo en `Tengen-Go`:
 
@@ -186,7 +202,10 @@ Ejemplo, con la carpeta de trabajo en `Tengen-Go`:
 library(Tengen)
 update_player_index()
 # revisar outputs/player_index.xlsx; repetir hasta que no queden pendientes
+find_duplicate_games()
+# anotar las decisiones en config/duplicates.csv
 import_tournaments()
+summarize_update()
 ```
 
 ### Personas nuevas
@@ -212,7 +231,7 @@ La regla se aplica a los datos consolidados, no directamente en la aplicación.
 
 1. Descargar la Google Sheet a `data/` (copia de solo lectura). **Antes de subir nada**, guardar una copia con fecha (p. ej. `... 20261124 pre-consolidacion.xlsx`) y, en Google Sheets, nombrar la versión actual en *Archivo > Historial de versiones* ("pre-consolidación").
 2. `update_player_index()`; revisar `decisions`, `renames` y `excluded`; repetir hasta que no queden pendientes (primero unir duplicados, después poner apellidos).
-3. `import_tournaments()`; revisar `tournament_import_report.csv` y `consolidation_log.csv` (una línea por ejecución: filas de entrada, de salida, excluidas y agregadas).
+3. `find_duplicate_games()` e `import_tournaments()`; revisar `tournament_import_report.csv` y `consolidation_log.csv` (una línea por ejecución: filas de entrada, de salida, excluidas y agregadas).
 4. Reemplazar los datos de la Google Sheet con `outputs/Club Tengen de Go - Registro de Partidas (Responses).xlsx`. Desde ese momento la Sheet es la fuente primaria: ya contiene los nombres recomendados y las partidas de torneo. Los nuevos torneos se agregan con las mismas funciones: los ya incorporados se detectan como `duplicate`, y los `player_id` se mantienen porque el índice reconoce también los nombres recomendados.
 5. **Cómo evitar que se pisen datos viejos:**
    - `import_tournaments()` **se detiene sin escribir nada** si el archivo de salida anterior tiene filas (que no sean de torneos) que no están en los datos de entrada, por ejemplo si se descargó por error una versión vieja de la Sheet. `force = TRUE` lo omite.
@@ -221,7 +240,7 @@ La regla se aplica a los datos consolidados, no directamente en la aplicación.
 
 ### Problemas frecuentes
 
-- *tournament date not found*: la hoja no tiene la fecha bajo la celda `OpenGotha`.
+- *tournament date not found*: la hoja no tiene la fecha bajo la celda `OpenGotha`; indicarla en `config/tournaments.csv`.
 - *Unrecognised result cell*: hay una celda con un formato no previsto (p. ej. un empate `=` contra un jugador; no está soportado. `0=` es una ronda sin partida).
 - *Tournament names missing from the player index*: ejecutar de nuevo `update_player_index()`.
 - *No se encontró el archivo de correcciones de nombres*: revisar el argumento `root` y que exista `config/name_fixes.csv`.

@@ -4,7 +4,7 @@
 \alias{new_tournament_names}
 \title{Nombres de las partidas de torneo nuevas}
 \usage{
-new_tournament_names(ratings, games, lookup)
+new_tournament_names(ratings, games, lookup, duplicates = NULL)
 }
 \arguments{
 \item{ratings}{data frame con las 8 columnas de la planilla de partidas.}
@@ -12,6 +12,9 @@ new_tournament_names(ratings, games, lookup)
 \item{games}{partidas de torneo, como las entrega \code{\link[=read_all_tournaments]{read_all_tournaments()}}.}
 
 \item{lookup}{tabla \code{lookup} del índice de jugadores.}
+
+\item{duplicates}{decisiones de la persona usuaria, como las entrega
+\code{\link[=read_duplicates]{read_duplicates()}}.}
 }
 \value{
 los nombres (negras y blancas, uno por uso) de las partidas que se

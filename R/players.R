@@ -37,10 +37,16 @@ name_key <- function(x, name_fixes = character()) {
   unname(ifelse(is.na(fixed), k, fixed))
 }
 
+#' Partículas con que empiezan los apellidos compuestos
+#' @keywords internal
+SURNAME_PARTICLES <- c("de", "del", "la", "las", "los", "van", "von", "da", "di", "san", "santa")
+
 #' Convertir un nombre de torneo a nombre y apellido
 #'
 #' OpenGotha escribe `APELLIDO NOMBRE`. Se considera que la primera palabra es el
-#' apellido.
+#' apellido; si es una partícula (`de`, `del`, `la`, `van`, `san`, ...), el
+#' apellido incluye las palabras siguientes hasta la primera que no lo sea, dejando
+#' siempre al menos una palabra como nombre.
 #'
 #' @param x vector de nombres en formato de torneo.
 #' @return vector en formato `Nombre Apellido`.
@@ -48,7 +54,10 @@ name_key <- function(x, name_fixes = character()) {
 tournament_to_firstname_surname <- function(x) {
   vapply(strsplit(trimws(x), "\\s+"), function(tok) {
     tok <- stringi::stri_trans_totitle(tok)
-    if (length(tok) == 1) tok else paste(c(tok[-1], tok[1]), collapse = " ")
+    if (length(tok) == 1) return(tok)
+    n <- 1
+    while (n < length(tok) - 1 && tolower(tok[n]) %in% SURNAME_PARTICLES) n <- n + 1
+    paste(c(tok[-seq_len(n)], tok[seq_len(n)]), collapse = " ")
   }, character(1))
 }
 
@@ -122,6 +131,23 @@ parse_ids <- function(x) {
   ids
 }
 
+#' Elegir el nombre recomendado
+#'
+#' Se prefiere la forma más completa: más palabras; a igualdad, más tildes; luego la
+#' del torneo y luego la más usada. Las variantes que `name_fixes` corrige no
+#' compiten.
+#'
+#' @param v filas de una persona, con `source`, `name_variant`, `full` y `n`.
+#' @inheritParams name_key
+#' @return un nombre en formato `Nombre Apellido`.
+#' @keywords internal
+best_name <- function(v, name_fixes = character()) {
+  is_fix <- v$source == "ratings" & normalize_name(v$name_variant) %in% names(name_fixes)
+  if (!all(is_fix)) v <- v[!is_fix, ]
+  words <- lengths(strsplit(trimws(v$full), "\\s+"))
+  v$full[order(-words, -n_accents(v$full), v$source != "tournament", -v$n, v$full)][1]
+}
+
 #' Construir el índice de jugadores
 #'
 #' Solo se unen automáticamente los nombres idénticos salvo tildes, mayúsculas y
@@ -145,6 +171,8 @@ parse_ids <- function(x) {
 #' @param min_games los jugadores con un solo nombre y menos partidas que este
 #'   número se excluyen. Quedan en `lookup` con `excluded = TRUE` para que su
 #'   identificador no cambie.
+#' @param full_names vector con `Nombre Apellido` para los nombres de torneo cuya
+#'   división se conoce; sus nombres son los nombres de torneo.
 #' @inheritParams name_key
 #' @return una lista con los data frames `index`, `lookup`, `decisions`, `renames`
 #'   y `excluded`.
@@ -152,7 +180,7 @@ parse_ids <- function(x) {
 build_player_index <- function(ratings_names, tournament_names,
                                prior_lookup = NULL, decisions = NULL, renames = NULL,
                                tournament_games = NULL, min_games = MIN_GAMES_ONE_NAME,
-                               name_fixes = character()) {
+                               name_fixes = character(), full_names = NULL) {
   ratings_names <- trimws(ratings_names[!is.na(ratings_names)])
   counts <- table(ratings_names)
   r_vars <- data.frame(source = "ratings", name_variant = names(counts),
@@ -164,13 +192,18 @@ build_player_index <- function(ratings_names, tournament_names,
                        nt = as.integer(table(factor(tg, levels = t_names))),
                        stringsAsFactors = FALSE)
   t_vars$full <- tournament_to_firstname_surname(t_names)
+  known <- t_names %in% names(full_names)
+  t_vars$full[known] <- unname(full_names[t_names[known]])
   vars <- rbind(r_vars, t_vars)
   vars$gkey <- name_key(vars$full, name_fixes)
 
   # decisions written by the user
   if (!is.null(decisions) && nrow(decisions) > 0) {
+    if (is.null(decisions$note)) decisions$note <- rep(NA_character_, nrow(decisions))
+    applies <- which(!is.na(decisions$merge_into) & trimws(decisions$merge_into) != "")
     dec <- decisions[!is.na(decisions$merge_into) & trimws(decisions$merge_into) != "", , drop = FALSE]
     for (k in seq_len(nrow(dec))) {
+      row <- applies[k]
       from <- vars$gkey[vars$source == dec$source[k] & vars$name_variant == dec$name_variant[k]]
       target <- trimws(dec$merge_into[k])
       to <- NA_character_
@@ -189,10 +222,18 @@ build_player_index <- function(ratings_names, tournament_names,
         }
       }
       if (length(from) == 0 || is.na(to)) {
-        warning(sprintf("Decision not applied (name or target not found): '%s' -> '%s'",
-                        dec$name_variant[k], target), call. = FALSE)
+        # un nombre que ya salió de los datos sigue unido si así quedó en lookup
+        done <- length(from) == 0 && !is.null(prior_lookup) &&
+          any(prior_lookup$source == dec$source[k] & prior_lookup$name_variant == dec$name_variant[k] &
+                prior_lookup$player_id == target)
+        if (!done && (is.na(decisions$note[row]) || !nzchar(decisions$note[row]))) {   # se avisa una vez
+          warning(sprintf("Decision not applied (name or target not found): '%s' -> '%s'",
+                          dec$name_variant[k], target), call. = FALSE)
+          decisions$note[row] <- "no aplicada: no se encontr\u00f3 el nombre o el destino"
+        }
         next
       }
+      decisions$note[row] <- NA_character_
       vars$gkey[vars$gkey == from[1]] <- to
     }
   }
@@ -214,6 +255,7 @@ build_player_index <- function(ratings_names, tournament_names,
   # nombres marcados como personas distintas: el nombre (con sus variantes iguales
   # salvo tildes y mayúsculas) no se une a la persona indicada
   apart <- list()
+  detached <- list()   # nombres que dejan de pertenecer a un identificador
   if (!is.null(decisions) && "distinct_from" %in% names(decisions)) {
     for (k in which(!is.na(decisions$distinct_from) & nzchar(trimws(decisions$distinct_from)))) {
       v <- which(vars$source == decisions$source[k] & vars$name_variant == decisions$name_variant[k])
@@ -229,7 +271,9 @@ build_player_index <- function(ratings_names, tournament_names,
                        decisions$name_variant[k], target, id), call. = FALSE)
         }
         if (holder) vars$gkey[same] <- paste0(vars$gkey[v[1]], " ~", v[1])
-        prior_id[same][prior_id[same] %in% id] <- NA_character_
+        split_off <- same[prior_id[same] %in% id]
+        if (length(split_off)) detached[[id]] <- c(detached[[id]], vars$full[split_off])
+        prior_id[split_off] <- NA_character_
       }
       apart[[length(apart) + 1]] <- list(vars = same, ids = no)
     }
@@ -252,17 +296,29 @@ build_player_index <- function(ratings_names, tournament_names,
   ids[missing] <- next_ids(sum(missing), c(ids[!missing], prior_lookup$player_id))
   vars$player_id <- unname(ids[vars$gkey])
 
-  # recommended names
+  # recommended names: the one a player already has is kept, unless a new and more
+  # complete name joins them
+  has_prior <- !is.null(prior_lookup) && nrow(prior_lookup) > 0 &&
+    "recommended_name" %in% names(prior_lookup)
+  is_new <- logical(nrow(vars))
+  if (has_prior) {
+    is_new <- !paste(vars$source, vars$name_variant) %in%
+      paste(prior_lookup$source, prior_lookup$name_variant) &
+      !(vars$source == "ratings" & vars$name_variant %in% prior_lookup$recommended_name)
+  }
+  words <- function(x) lengths(strsplit(trimws(x), "\\s+"))
   rec <- vapply(gkeys, function(g) {
-    v <- vars[vars$gkey == g, ]
-    tv <- v[v$source == "tournament", ]
-    if (nrow(tv)) {
-      tv <- tv[order(-n_accents(tv$full), tv$full), ]
-      return(tv$full[1])
-    }
-    is_fix <- normalize_name(v$name_variant) %in% names(name_fixes)
-    v <- v[order(is_fix, -v$n, -n_accents(v$name_variant)), ]
-    v$name_variant[1]
+    mine <- which(vars$gkey == g)
+    best <- best_name(vars[mine, ], name_fixes)
+    if (!has_prior) return(best)
+    ids_before <- unique(stats::na.omit(prior_id[mine]))
+    before <- unique(prior_lookup$recommended_name[prior_lookup$player_id %in% ids_before])
+    gone <- as.character(unlist(detached[ids_before]))
+    before <- before[!is.na(before) & !name_key(before, name_fixes) %in% name_key(gone, name_fixes)]
+    if (length(before) != 1) return(best)
+    fresh <- mine[is_new[mine]]
+    if (length(fresh) && words(best_name(vars[fresh, ], name_fixes)) > words(before)) return(best)
+    before
   }, character(1))
   vars$recommended <- unname(rec[vars$gkey])
   if (!is.null(renames) && nrow(renames) > 0) {
@@ -344,7 +400,7 @@ build_player_index <- function(ratings_names, tournament_names,
     player_id = pending$player_id, recommended_name = pending$recommended,
     suggested_matches = pending$suggested_matches,
     suggested_match_player_id = pending$suggested_match_player_id, merge_into = rep("", nrow(pending)),
-    distinct_from = rep("", nrow(pending)), stringsAsFactors = FALSE)
+    distinct_from = rep("", nrow(pending)), note = rep("", nrow(pending)), stringsAsFactors = FALSE)
   if (!is.null(decisions) && nrow(decisions) > 0) {
     filled <- function(col) {
       if (is.null(decisions[[col]])) return(logical(nrow(decisions)))

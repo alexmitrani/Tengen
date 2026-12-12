@@ -1,3 +1,19 @@
+# Tengen 0.4.0
+
+- Funciones nuevas: `find_duplicate_games()` lista las partidas de torneo que pueden
+  estar ya en la planilla (las decisiones se guardan en `config/duplicates.csv`) y
+  `summarize_update()` resume cada actualización y marca los cambios inusuales.
+- `config/tournaments.csv` (opcional) indica libros, hojas, títulos y fechas.
+- Se leen tablas sin título ni pie de OpenGotha, con columnas `Nombre` y
+  `Apellido`; las hojas vacías se omiten.
+- `tournaments_file` acepta varios libros, en `data/`, en otra carpeta de los datos
+  o con ruta absoluta.
+- Los apellidos compuestos (`de la ...`, `del ...`, `van ...`) se mantienen juntos.
+- La etiqueta de un torneo solo cuenta para filas fechadas cerca de él, así que no
+  se confunden las ediciones de años distintos.
+- El nombre recomendado es el más completo; los nombres ya asignados se conservan.
+- Una decisión que no se puede aplicar se avisa una sola vez (columna `note`).
+
 # Tengen 0.3.2
 
 - Corregido: dos jugadores podían quedar con el mismo `player_id` cuando una unión

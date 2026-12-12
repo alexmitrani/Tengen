@@ -7,7 +7,7 @@
 import_tournaments(
   root = ".",
   ratings_file = NULL,
-  tournaments_file = "Torneos CMM 2026.xlsx",
+  tournaments_file = NULL,
   allow_unresolved = FALSE,
   force = FALSE
 )
@@ -20,7 +20,9 @@ import_tournaments(
 Google Sheet. Con \code{NULL} se usa la que exista con alguno de los nombres que
 Google le da (en inglés o en español); si están las dos, hay que indicarlo.}
 
-\item{tournaments_file}{nombre, dentro de \verb{data/}, del libro de torneos.}
+\item{tournaments_file}{uno o más libros de torneos: rutas absolutas, o relativas
+a \verb{data/} o a \code{root}. Con \code{NULL} se usan los de la columna \code{file} de
+\code{config/tournaments.csv} y, si no hay, \verb{Torneos CMM 2026.xlsx}.}
 
 \item{allow_unresolved}{si es \code{TRUE}, los jugadores de torneo con
 coincidencias posibles sin resolver se tratan como personas distintas; si no,
