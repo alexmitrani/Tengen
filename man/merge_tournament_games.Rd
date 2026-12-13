@@ -17,8 +17,10 @@ merge_tournament_games(ratings, games, lookup, duplicates = NULL)
 \code{\link[=read_duplicates]{read_duplicates()}}.}
 }
 \value{
-una lista con \code{new_rows} (filas nuevas, con el formato de la planilla) y
-\code{report} (el estado de cada partida de torneo).
+una lista con \code{new_rows} (filas nuevas, con el formato de la planilla),
+\code{report} (el estado de cada partida de torneo, con \code{colour}, \code{known} o
+\code{drawn}, y \code{recoloured}) y \code{ratings} (las filas de entrada, con los colores
+corregidos).
 }
 \description{
 Una partida ya registrada (mismo par de personas y mismo ganador, con la etiqueta
@@ -26,5 +28,12 @@ del torneo o en el mismo día) no se agrega. Una partida con la misma etiqueta y
 otro ganador se marca como \code{conflict} y tampoco se agrega. La etiqueta solo vale
 para filas fechadas cerca del torneo (\link{TAG_WINDOW}), para no confundir las
 ediciones de años distintos. Las decisiones de \code{duplicates} mandan.
+}
+\details{
+Si no se conoce el color (\code{colour_known = FALSE}), se sortea con
+\code{\link[=draw_colours]{draw_colours()}} y el comentario lo indica. Las filas que una importación
+anterior agregó (sin correo, a las 12 h y con el comentario exacto
+\verb{Torneo <título> R<n>}) se corrigen con el mismo sorteo. Las filas registradas
+por personas no se tocan.
 }
 \keyword{internal}

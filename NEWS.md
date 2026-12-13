@@ -1,3 +1,15 @@
+# Tengen 0.4.2
+
+- Cuando un torneo no indica los colores, ya no se supone que ganó blancas: se
+  sortean de forma reproducible (hoja, ronda y nombres) y el comentario lo dice
+  (`Colores desconocidos - asignados por sorteo reproducible.`).
+- `import_tournaments()` corrige con el mismo sorteo las filas que agregó una
+  importación anterior. No toca las partidas registradas por personas. Los ratings
+  no cambian.
+- Corregido: `import_tournaments()` podía detenerse por una falsa «descarga
+  antigua», porque la Google Sheet quita las fracciones de segundo.
+- Dependencia nueva: `digest`.
+
 # Tengen 0.4.1
 
 - El pie de la aplicación muestra la versión y su fecha.

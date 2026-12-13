@@ -171,7 +171,9 @@ read_opengotha_sheet <- function(path, sheet, title = NA_character_, date = as.D
       col_lo <- if (x$num == x$lo) x$colour else c(b = "w", w = "b")[[x$colour]]
     }
     colour_known <- !is.na(col_lo)
-    lo_black <- if (colour_known) col_lo == "b" else !lo_wins   # unknown: winner assumed white
+    # sin color: orientación provisional (número menor con negras), independiente
+    # del resultado; merge_tournament_games() sortea los colores
+    lo_black <- !colour_known || col_lo == "b"
     hc <- c(a$handicap, if (!is.null(b)) b$handicap)
     hc <- if (all(is.na(hc))) 0L else hc[!is.na(hc)][1]
     black <- if (lo_black) a$lo else a$hi

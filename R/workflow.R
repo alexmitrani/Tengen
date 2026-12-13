@@ -216,7 +216,8 @@ import_tournaments <- function(root = ".", ratings_file = NULL, tournaments_file
   res <- merge_tournament_games(ratings, games, lookup, read_duplicates(paths$duplicates))
   drop <- ratings_excluded_rows(ratings, lookup)
   dropped <- ratings[drop, ]                      # nombres originales, se guardan en el archivo
-  old <- apply_recommended_names(ratings[!drop, ], lookup)
+  # res$ratings trae los colores corregidos de importaciones anteriores
+  old <- apply_recommended_names(res$ratings[!drop, ], lookup)
   unknown <- attr(resolve_names(c(ratings[[3]], ratings[[4]]), "ratings", lookup), "unknown")
   if (length(unknown)) {
     warning("Names in the ratings data missing from the index (run update_player_index() again): ",
@@ -230,8 +231,7 @@ import_tournaments <- function(root = ".", ratings_file = NULL, tournaments_file
   if (file.exists(paths$output) && !force) {
     prev <- read_ratings(paths$output)
     prev <- prev[!grepl("^torneo", normalize_name(ifelse(is.na(prev[[8]]), "", prev[[8]]))), ]
-    known <- c(time_key(out[[1]]), time_key(ratings[[1]]))
-    lost <- prev[!time_key(prev[[1]]) %in% known, ]
+    lost <- prev[time_missing(prev[[1]], c(out[[1]], ratings[[1]])), ]
     if (nrow(lost) > 0) {
       stop(sprintf(paste0("%d rows of the existing %s are not in the input data (is the input an older ",
                           "download?). Nothing was written. Use force = TRUE to overwrite anyway."),
@@ -255,6 +255,10 @@ import_tournaments <- function(root = ".", ratings_file = NULL, tournaments_file
   tab <- table(res$report$status)
   cat(sprintf("Wrote %s: %d historical rows + %d new tournament rows.\n", paths$output, nrow(old), nrow(res$new_rows)))
   print(tab)
+  if (any(res$report$colour == "drawn")) {
+    cat(sprintf("Unknown colours drawn: %d games, %d rows from earlier imports corrected.\n",
+                sum(res$report$colour == "drawn"), sum(res$report$recoloured)))
+  }
   cat(sprintf("Dropped %d historical rows and %d tournament games involving excluded players (single name, fewer than %d games).\nHistorical rows are saved in %s: keep that file. A player comes back when they get a surname ('renames') or %d games.\n",
               nrow(dropped), sum(res$report$status == "excluded"), MIN_GAMES_ONE_NAME, paths$archive, MIN_GAMES_ONE_NAME))
   cat(sprintf("Details per game: %s\n", paths$report))

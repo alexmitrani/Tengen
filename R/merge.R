@@ -50,6 +50,21 @@ ratings_excluded_rows <- function(ratings, lookup) {
 #' @keywords internal
 time_key <- function(x) round(as.numeric(as.POSIXct(x, tz = "UTC")))
 
+#' Fechas y horas que no están en otros datos
+#'
+#' Al pasar por la Google Sheet se pierden las fracciones de segundo, así que dos
+#' horas separadas por menos de un segundo son la misma.
+#'
+#' @param x,known vectores de fechas y horas.
+#' @return un vector lógico: `TRUE` si no hay ninguna hora de `known` a menos de un
+#'   segundo.
+#' @keywords internal
+time_missing <- function(x, known) {
+  known <- as.numeric(as.POSIXct(known, tz = "UTC"))
+  vapply(as.numeric(as.POSIXct(x, tz = "UTC")),
+         function(t) !any(abs(known - t) < 1, na.rm = TRUE), logical(1))
+}
+
 #' Sumar las partidas archivadas
 #'
 #' Las filas del archivo de partidas excluidas se agregan a los datos, salvo cuando
@@ -130,6 +145,33 @@ tournament_tag <- function(title) {
   if (grepl("^torneo", normalize_name(title))) title else paste("Torneo", title)
 }
 
+#' Comentario de las partidas con colores sorteados
+#' @keywords internal
+COLOUR_NOTE <- "Colores desconocidos - asignados por sorteo reproducible."
+
+#' Sortear los colores de una partida
+#'
+#' Sorteo reproducible para las partidas de torneo sin color conocido. Depende
+#' solo de la hoja, la ronda y los dos nombres (sin tildes ni mayúsculas), no del
+#' resultado ni del orden en que se entregan los nombres.
+#'
+#' @param sheet,round hoja y ronda de cada partida.
+#' @param black,white nombres en la orientación provisional.
+#' @return un vector lógico: `TRUE` si hay que intercambiar los colores.
+#' @keywords internal
+draw_colours <- function(sheet, round, black, white) {
+  vapply(seq_along(sheet), function(i) {
+    pair <- c(black[i], white[i])
+    o <- order(normalize_name(pair), pair, method = "radix")
+    key <- enc2utf8(paste(sheet[i], round[i], normalize_name(pair[o[1]]), normalize_name(pair[o[2]]),
+                          sep = "|"))
+    hash <- digest::digest(key, algo = "md5", serialize = FALSE)
+    # con paridad par, juega con blancas el primer nombre en orden alfabético
+    white_first <- strtoi(substr(hash, 1, 1), 16L) %% 2L == 0L
+    white_first != (o[1] == 2L)
+  }, logical(1))
+}
+
 #' Agregar partidas de torneo a las partidas
 #'
 #' Una partida ya registrada (mismo par de personas y mismo ganador, con la etiqueta
@@ -138,12 +180,20 @@ tournament_tag <- function(title) {
 #' para filas fechadas cerca del torneo ([TAG_WINDOW]), para no confundir las
 #' ediciones de años distintos. Las decisiones de `duplicates` mandan.
 #'
+#' Si no se conoce el color (`colour_known = FALSE`), se sortea con
+#' [draw_colours()] y el comentario lo indica. Las filas que una importación
+#' anterior agregó (sin correo, a las 12 h y con el comentario exacto
+#' `Torneo <título> R<n>`) se corrigen con el mismo sorteo. Las filas registradas
+#' por personas no se tocan.
+#'
 #' @inheritParams ratings_excluded_rows
 #' @param games partidas de torneo, como las entrega [read_all_tournaments()].
 #' @param duplicates decisiones de la persona usuaria, como las entrega
 #'   [read_duplicates()].
-#' @return una lista con `new_rows` (filas nuevas, con el formato de la planilla) y
-#'   `report` (el estado de cada partida de torneo).
+#' @return una lista con `new_rows` (filas nuevas, con el formato de la planilla),
+#'   `report` (el estado de cada partida de torneo, con `colour`, `known` o
+#'   `drawn`, y `recoloured`) y `ratings` (las filas de entrada, con los colores
+#'   corregidos).
 #' @keywords internal
 merge_tournament_games <- function(ratings, games, lookup, duplicates = NULL) {
   id_of <- function(x, source) {
@@ -167,6 +217,19 @@ merge_tournament_games <- function(ratings, games, lookup, duplicates = NULL) {
   g_excl <- g_black %in% ex | g_white %in% ex
   g_black_name <- resolve_names(games$black_name, "tournament", lookup)
   g_white_name <- resolve_names(games$white_name, "tournament", lookup)
+  g_black_name <- as.character(g_black_name); g_white_name <- as.character(g_white_name)
+
+  # sorteo de colores, sobre los nombres recomendados
+  drawn <- if (is.null(games$colour_known)) rep(FALSE, nrow(games)) else !games$colour_known
+  swap <- drawn
+  swap[drawn] <- draw_colours(games$sheet[drawn], games$round[drawn],
+                              g_black_name[drawn], g_white_name[drawn])
+  exchange <- function(a, b) list(replace(a, swap, b[swap]), replace(b, swap, a[swap]))
+  x <- exchange(g_black, g_white); g_black <- x[[1]]; g_white <- x[[2]]
+  x <- exchange(g_black_name, g_white_name); g_black_name <- x[[1]]; g_white_name <- x[[2]]
+  x <- exchange(games$black_name, games$white_name); games$black_name <- x[[1]]; games$white_name <- x[[2]]
+  x <- exchange(games$black_num, games$white_num); games$black_num <- x[[1]]; games$white_num <- x[[2]]
+  games$winner[swap] <- ifelse(games$winner[swap] == "Negro", "Blanco", "Negro")
 
   status <- character(nrow(games)); reason <- character(nrow(games)); match_row <- integer(nrow(games))
   rows_of_pair <- function(i) {
@@ -231,16 +294,35 @@ merge_tournament_games <- function(ratings, games, lookup, duplicates = NULL) {
     } else status[i] <- "new"
   }
 
+  # filas de una importación anterior: se les aplican los colores sorteados
+  recoloured <- logical(nrow(games))
+  for (i in which(drawn & status == "duplicate" & match_row > 0)) {
+    k <- match_row[i]
+    imported <- (is.na(ratings[[2]][k]) || !nzchar(ratings[[2]][k])) &&
+      identical(as.character(ratings[[8]][k]),
+                paste0(tournament_tag(games$title[i]), " R", games$round[i])) &&
+      format(ratings[[1]][k], "%H", tz = "UTC") == "12"
+    if (!imported || !isTRUE(r_winner[k] == g_winner[i])) next
+    ratings[[3]][k] <- g_black_name[i]
+    ratings[[4]][k] <- g_white_name[i]
+    ratings[[7]][k] <- games$winner[i]
+    ratings[[8]][k] <- paste0(ratings[[8]][k], ". ", COLOUR_NOTE)
+    recoloured[i] <- TRUE
+  }
+
   report <- data.frame(sheet = games$sheet, title = games$title, round = games$round, date = games$date,
                        black = g_black_name, white = g_white_name, winner = games$winner,
                        status = status, reason = reason,
                        existing_row = ifelse(match_row == 0, NA, match_row + 1L), # +1: header row in sheet
+                       colour = ifelse(drawn, "drawn", "known"), recoloured = recoloured,
                        stringsAsFactors = FALSE)
 
+  games$note <- ifelse(drawn, paste0(". ", COLOUR_NOTE), "")
   games$black_rec <- g_black_name; games$white_rec <- g_white_name
   new <- games[status == "new", ]
-  new <- new[order(new$date, new$sheet_order, new$round, new$black_num), ]
-  if (nrow(new) == 0) return(list(new_rows = ratings[0, ], report = report))
+  # el orden, y por tanto la hora, no depende de los colores
+  new <- new[order(new$date, new$sheet_order, new$round, pmin(new$black_num, new$white_num)), ]
+  if (nrow(new) == 0) return(list(new_rows = ratings[0, ], report = report, ratings = ratings))
   nb <- new$black_rec; nw <- new$white_rec
   ts <-as.POSIXct(paste(new$date, "12:00:00"), tz = "UTC")
   ts <- ts + 30 * (ave(seq_along(ts), new$date, FUN = seq_along) - 1)
@@ -250,12 +332,12 @@ merge_tournament_games <- function(ratings, games, lookup, duplicates = NULL) {
   new_rows <- ratings[0, ]
   if (nrow(new) > 0) {
     new_rows <- data.frame(ts, NA_character_, nb, nw, new$board, as.numeric(new$handicap), new$winner,
-                           paste0(vapply(new$title, tournament_tag, character(1)), " R", new$round),
+                           paste0(vapply(new$title, tournament_tag, character(1)), " R", new$round, new$note),
                            stringsAsFactors = FALSE)
     names(new_rows) <- names(ratings)
     new_rows[[1]] <- ts
   }
-  list(new_rows = new_rows, report = report)
+  list(new_rows = new_rows, report = report, ratings = ratings)
 }
 
 #' Reemplazar los nombres por los nombres recomendados

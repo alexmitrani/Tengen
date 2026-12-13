@@ -16,8 +16,8 @@ test_that("sheet is read: one row per game, byes skipped, colours and winners", 
   expect_equal(g$date[1], as.Date("2026-01-24"))
   r1 <- g[g$round == 1, ]                        # 1 beat 2 with black
   expect_equal(c(r1$black_name, r1$white_name, r1$winner), c("Perez Ana", "Lopez Beto", "Negro"))
-  r2 <- g[g$round == 2, ]                        # colour unknown: 3 won -> assumed white
-  expect_equal(c(r2$white_name, r2$winner, r2$colour_known), c("Soto Cris", "Blanco", FALSE))
+  r2 <- g[g$round == 2, ]                        # colour unknown: not decided by the result
+  expect_equal(c(r2$black_name, r2$winner, r2$colour_known), c("Perez Ana", "Blanco", FALSE))
   expect_true(all(g$board == "19 x 19"))
   g9 <- read_opengotha_sheet(f, "T_9x9")         # text date and board from sheet name
   expect_equal(g9$date[1], as.Date("2026-01-24")); expect_true(all(g9$board == "9 x 9"))

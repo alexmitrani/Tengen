@@ -133,18 +133,22 @@ summarize_update <- function(root = ".", ratings_file = NULL, name_fixes_before 
   names(new_players)[3] <- "partidas_agregadas"
 
   established <- ratings[!is.na(ratings$z) & ratings$partidas_antes >= ESTABLISHED_GAMES, ]
+  drawn <- if (is.null(report$colour)) 0L else
+    sum(report$recoloured | (report$colour == "drawn" & report$status == "new"))
   overview <- data.frame(
     indicador = c("Partidas antes", "Partidas despu\u00e9s", "Partidas de torneo agregadas",
                   "Filas de la planilla quitadas (jugadores excluidos)", "Personas antes",
                   "Personas despu\u00e9s", "Personas nuevas", "Cambios notables (1 < |z| <= 2)",
                   "Cambios inusuales (|z| > 2)", "Personas que cambian de grado",
-                  sprintf("Mediana del cambio de rating (%d+ partidas previas)", ESTABLISHED_GAMES)),
+                  sprintf("Mediana del cambio de rating (%d+ partidas previas)", ESTABLISHED_GAMES),
+                  "Partidas con colores sorteados en esta actualizaci\u00f3n"),
     valor = c(nrow(before_raw), nrow(after_raw), nrow(added),
               nrow(before_raw) + nrow(added) - nrow(after_raw),
               sum(!is.na(ratings$partidas_antes)), sum(!is.na(ratings$partidas_despues)),
               nrow(new_players), sum(ratings$lectura == "notable"), sum(ratings$lectura == "inusual"),
               sum(ratings$cambia_grado == "si", na.rm = TRUE),
-              if (nrow(established)) stats::median(established$cambio_rating) else NA))
+              if (nrow(established)) stats::median(established$cambio_rating) else NA,
+              drawn))
 
   sheets <- list(resumen = overview, partidas_por_torneo = tournaments,
                  jugadores_nuevos = new_players, ratings = ratings)

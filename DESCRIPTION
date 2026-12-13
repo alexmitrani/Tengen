@@ -1,7 +1,7 @@
 Package: Tengen
 Title: Ratings del Club Tengen de Go
-Version: 0.4.1
-Date: 2026-12-12
+Version: 0.4.2
+Date: 2026-12-13
 Authors@R: 
     person("Alex", "Mitrani", email = "alexmitrani@users.noreply.github.com",
            role = c("aut", "cre"))
@@ -17,6 +17,7 @@ Depends:
     R (>= 4.1.0)
 Imports:
     bslib,
+    digest,
     dplyr (>= 1.1.1),
     DT,
     ggplot2,

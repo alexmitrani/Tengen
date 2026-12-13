@@ -157,7 +157,7 @@ Su primer argumento, `root`, es la ruta de esa carpeta; por defecto es la carpet
 
 ### Formato esperado de los torneos
 
-Uno o más libros de Excel con **una hoja por torneo**. En cada hoja: una fila de encabezado cuya primera celda es `Num`, con las columnas de nombres y `R 1`, `R 2`, ...; y una fila por jugador. Los nombres van en `Name` (`APELLIDO NOMBRE`, como los escribe OpenGotha) o en dos columnas, `Nombre` y `Apellido`, que tienen prioridad. Cada celda de resultado es `N+` (ganó contra el jugador N) o `N-` (perdió), con `/b0` o `/w0` opcional (jugó con negras o blancas; el número es el handicap). `0+`, `0-` y `0=` (ronda sin partida) se ignoran. Si no se conoce el color se asume que quien ganó jugó con blancas. El tamaño del tablero se toma del nombre de la hoja o del título (`9x9`, `13x13`, `19x19`); si no aparece se asume 19 x 19.
+Uno o más libros de Excel con **una hoja por torneo**. En cada hoja: una fila de encabezado cuya primera celda es `Num`, con las columnas de nombres y `R 1`, `R 2`, ...; y una fila por jugador. Los nombres van en `Name` (`APELLIDO NOMBRE`, como los escribe OpenGotha) o en dos columnas, `Nombre` y `Apellido`, que tienen prioridad. Cada celda de resultado es `N+` (ganó contra el jugador N) o `N-` (perdió), con `/b0` o `/w0` opcional (jugó con negras o blancas; el número es el handicap). `0+`, `0-` y `0=` (ronda sin partida) se ignoran. Si no se conoce el color, se sortea (ver «Colores desconocidos»). El tamaño del tablero se toma del nombre de la hoja o del título (`9x9`, `13x13`, `19x19`); si no aparece se asume 19 x 19.
 
 OpenGotha escribe además el título en la celda A1 y, debajo de la tabla, una celda que empieza con `OpenGotha` con la fecha **justo debajo** (p. ej. `24/01/2026 18:32:00`). Esa fecha puede ser la de exportación, o faltar: se puede indicar la correcta en `config/tournaments.csv`. Las hojas vacías se omiten con un aviso.
 
@@ -168,6 +168,12 @@ OpenGotha escribe además el título en la celda A1 y, debajo de la tabla, una c
 ### Partidas ya registradas
 
 Una partida de torneo no se agrega si la planilla tiene una del mismo par de personas y ganador el mismo día, o con la etiqueta `Torneo <título> R<n>` en una fila fechada entre 90 días antes y 300 días después del torneo. Las que se ingresaron otro día y sin etiqueta se buscan con `find_duplicate_games()`, que escribe `outputs/posibles_duplicados.csv`. La decisión se anota en `config/duplicates.csv`, con las columnas `sheet`, `round`, `player1`, `player2` (como en el listado), `existing_date` (`aaaa-mm-dd`) y `decision`: `duplicate` (ya registrada; es el valor por defecto) o `distinct` (es otra partida).
+
+### Colores desconocidos
+
+Cuando la tabla no indica los colores, el color no puede depender del resultado. Se sortea de forma reproducible: la hoja, la ronda y los dos nombres recomendados (sin tildes ni mayúsculas) determinan quién juega con blancas, así que repetir la importación da el mismo resultado. El comentario queda como `Torneo <título> R<n>. Colores desconocidos - asignados por sorteo reproducible.`; **en cualquier análisis por color hay que excluir esas partidas**. Sin handicap, el color no afecta los ratings.
+
+Si la planilla tiene filas agregadas por una importación anterior (sin correo, a las 12 h y con el comentario exacto `Torneo <título> R<n>`), `import_tournaments()` les aplica el mismo sorteo. Las partidas registradas por personas no se tocan. Una fila ya anotada no se vuelve a sortear, aunque después cambie un nombre.
 
 ### Correcciones de nombres
 
@@ -191,7 +197,8 @@ Una partida de torneo no se agrega si la planilla tiene una del mismo par de per
    - reemplaza los nombres de las partidas por el nombre recomendado;
    - detecta duplicados: una partida de torneo ya registrada (mismo par de personas y mismo ganador, con el comentario `Torneo <título> R<n>` o en el mismo día) no se agrega;
    - registra como `conflict` (y no agrega) las partidas del mismo torneo con distinto ganador;
-   - agrega las partidas nuevas con fecha del torneo, hora desde las 12:00:00 (única para cada partida) y comentario `Torneo <título> R<n>`.
+   - agrega las partidas nuevas con fecha del torneo, hora desde las 12:00:00 (única para cada partida) y comentario `Torneo <título> R<n>`;
+   - sortea los colores que faltan (ver «Colores desconocidos»).
 6. **Resultados** en `outputs/`: `Club Tengen de Go - Registro de Partidas (Responses).xlsx` (misma hoja y columnas que la Google Sheet; reemplazar los datos de la Google Sheet con este contenido) y `tournament_import_report.csv` (estado de cada partida de torneo: `new`, `duplicate`, `conflict`, `excluded`). Revisar el reporte antes de reemplazar los datos. El archivo de salida tiene siempre ese nombre.
 7. **Resumen:** `summarize_update()` escribe `outputs/AAAAMMDDHHMM_resumen_actualizacion.xlsx` con las partidas por torneo, las personas nuevas y el rating, grado y posición antes y después. Marca los cambios según `z` = cambio de rating / desviación anterior (hasta 1, `normal`; hasta 2, `notable`; más, `inusual`) y los cambios de grado.
 8. Para un torneo futuro: agregar su hoja al libro de torneos (y a `config/tournaments.csv`, si ese libro figura ahí) y repetir los pasos 1 a 7. Los `player_id` y las decisiones anteriores se conservan. Si después de reemplazar la Google Sheet se vuelve a ejecutar, no se agregan partidas duplicadas.
